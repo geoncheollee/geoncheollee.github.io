@@ -123,7 +123,7 @@
             id: 'growth',
             children: [
               { topic: '사이드 공부',
-                id: 'study',
+                id: 'sideStudy',
                 children: [
                   { topic: '아키텍처', id: 'study_architecture' },
                   { topic: 'TDD', id: 'study_TDD' },
@@ -158,6 +158,13 @@
             children: [
               { topic: '아키텍처 설계 능력 강화', id: 'arch' },
               { topic: '대용량 트래픽 처리 기술', id: 'scale' }
+            ]
+          },
+          {
+            topic: '스터디',
+            id: 'study',
+            children: [
+              { topic: '기록', id: 'studyHistory' }
             ]
           }
         ]
@@ -199,6 +206,11 @@
 
       if(nodeId == "codility") {
         window.open("https://geoncheollee.github.io/page/growth/codingtest/codility/index.html", '_blank');
+        return;
+      }
+
+      if(nodeId == "studyHistory") {
+        window.open("https://geoncheollee.github.io/page/study/", '_blank');
         return;
       }
 
