@@ -1,0 +1,213 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>스터디 지식 마인드맵</title>
+<script defer src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js"></script>
+<style>
+:root{--bg:#f4f7fb;--panel:#fff;--text:#172033;--muted:#6f7a90;--line:#cdd7e6;--shadow:0 12px 30px rgba(32,49,89,.10)}
+*{box-sizing:border-box} body{margin:0;font-family:Pretendard,"Noto Sans KR",system-ui,sans-serif;background:var(--bg);color:var(--text)}
+button,input{font:inherit} header{position:sticky;top:0;z-index:20;background:rgba(244,247,251,.92);backdrop-filter:blur(12px);border-bottom:1px solid #e4e9f2}
+.toolbar{max-width:1500px;margin:auto;padding:14px 20px;display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.brand{font-weight:850;font-size:18px;margin-right:auto} .brand small{display:block;font-weight:500;color:var(--muted);font-size:12px;margin-top:2px}
+.search{min-width:260px;padding:10px 12px;border:1px solid #d7dfec;border-radius:12px;background:white}
+.chips,.view-toggle{display:flex;gap:6px;flex-wrap:wrap} .chip,.view-btn{border:1px solid #d7dfec;background:white;border-radius:999px;padding:8px 11px;cursor:pointer;color:#526079}
+.chip.active,.view-btn.active{background:#233357;color:white;border-color:#233357}
+.view-toggle{padding:4px;background:#e9eef7;border-radius:999px} .view-btn{border:0;background:transparent} .view-btn.active{box-shadow:0 2px 7px rgba(20,35,70,.18)}
+main{max-width:1500px;margin:auto;padding:26px 20px 80px} .hero{display:grid;grid-template-columns:1.25fr .75fr;gap:16px;margin-bottom:24px}
+.intro,.stats{background:var(--panel);border:1px solid #e3e8f1;border-radius:20px;box-shadow:var(--shadow)} .intro{padding:24px} .intro h1{margin:0 0 9px;font-size:28px} .intro p{margin:0;color:var(--muted);line-height:1.7}
+.stats{padding:18px;display:grid;grid-template-columns:repeat(3,1fr);gap:10px} .stat{background:#f7f9fd;border-radius:14px;padding:14px;text-align:center} .stat b{display:block;font-size:24px} .stat span{font-size:12px;color:var(--muted)}
+.root-wrap{display:flex;justify-content:center;position:relative;padding-bottom:34px} .root{background:linear-gradient(135deg,#24345e,#5269db);color:white;border-radius:20px;padding:17px 28px;box-shadow:0 15px 35px rgba(48,68,150,.25);text-align:center;position:relative}
+.root:after{content:"";position:absolute;width:2px;height:34px;background:var(--line);left:50%;top:100%} .root small{display:block;opacity:.78;margin-top:4px}
+.map{position:relative;display:grid;grid-template-columns:repeat(4,minmax(250px,1fr));gap:18px;align-items:start} .map.tech-mode{grid-template-columns:repeat(3,minmax(280px,1fr))}
+.map:before{content:"";position:absolute;height:2px;background:var(--line);top:-1px;left:12.5%;right:12.5%} .branch{position:relative;padding-top:24px} .branch:before{content:"";position:absolute;left:50%;top:0;height:24px;width:2px;background:var(--line)}
+.card{background:var(--panel);border:1px solid #e0e6ef;border-radius:18px;box-shadow:var(--shadow);overflow:hidden} .card-head{padding:16px 17px;color:white;display:flex;align-items:center;justify-content:space-between;gap:10px}
+.card-head h2{font-size:18px;margin:0} .card-head span{font-size:12px;opacity:.88} .card-body{padding:12px} .year{border:1px solid #e5eaf2;border-radius:13px;margin:8px 0;overflow:hidden;background:#fbfcfe}
+.year-title{padding:10px 12px;font-weight:800;display:flex;justify-content:space-between;cursor:pointer} .year-title span{font-weight:500;font-size:12px;color:var(--muted)} .nodes{padding:0 9px 9px;display:grid;gap:7px}
+.node{width:100%;border:0;text-align:left;background:white;border-left:4px solid var(--accent);border-radius:10px;padding:10px;box-shadow:0 2px 8px rgba(30,45,80,.07);cursor:pointer;transition:.15s}
+.node:hover{transform:translateY(-1px);box-shadow:0 6px 14px rgba(30,45,80,.12)} .node-row{display:flex;align-items:flex-start;justify-content:space-between;gap:10px} .node strong{font-size:13px;line-height:1.45} .node small{display:block;color:var(--muted);margin-top:5px}
+.presenter{flex:0 0 auto;padding:3px 7px;border-radius:999px;color:white;font-size:11px;font-weight:750;line-height:1.4}
+.tech-summary{font-size:12px;color:var(--muted);padding:2px 3px 8px} .empty{padding:30px;text-align:center;color:var(--muted);grid-column:1/-1}
+.common{margin-top:28px;background:white;border:1px solid #e0e6ef;border-radius:18px;padding:18px} .common h3{margin:0 0 12px} .common-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:9px} .common-item{background:#f7f9fd;border-radius:12px;padding:11px} .common-item b{font-size:13px} .common-item small{display:block;color:var(--muted);margin-top:5px}
+dialog{width:min(680px,calc(100% - 28px));border:0;border-radius:20px;padding:0;box-shadow:0 28px 80px rgba(18,30,70,.35)} dialog::backdrop{background:rgba(20,29,50,.52);backdrop-filter:blur(3px)} .modal-head{padding:20px 22px;color:white;display:flex;justify-content:space-between;gap:15px} .modal-head h3{margin:0;font-size:20px} .close{background:rgba(255,255,255,.18);border:0;color:white;border-radius:10px;width:36px;height:36px;cursor:pointer}
+.modal-body{padding:22px} .meta{color:var(--muted);font-size:13px;margin-bottom:16px} .topic-list{margin:0;padding-left:20px;line-height:1.8} .links{margin-top:18px;display:grid;gap:7px} .links a{color:#415ac4;overflow-wrap:anywhere}
+.legend{display:flex;gap:10px;flex-wrap:wrap;margin-top:13px;color:var(--muted);font-size:12px} .dot{width:9px;height:9px;border-radius:50%;display:inline-block;margin-right:4px}
+@media(max-width:1100px){.map,.map.tech-mode{grid-template-columns:repeat(2,1fr)}.map:before,.branch:before{display:none}.branch{padding-top:0}}
+@media(max-width:700px){.hero{grid-template-columns:1fr}.map,.map.tech-mode{grid-template-columns:1fr}.root-wrap{padding-bottom:18px}.root:after{display:none}.search{width:100%;min-width:0}}
+</style>
+</head>
+<body>
+<header><div class="toolbar">
+<div class="brand">스터디 지식 지도<small id="studyPeriod">전체 발표자 기록</small></div>
+<div class="view-toggle" aria-label="정렬 기준"><button class="view-btn active" data-view="tech">기술 기준</button><button class="view-btn" data-view="person">발표자 기준</button></div>
+<input id="search" class="search" placeholder="기술, 주제 또는 발표자 검색"><div class="chips" id="yearFilters"></div>
+</div></header>
+<main>
+<section class="hero"><div class="intro"><h1 id="heroTitle">기술을 중심으로 연결한 지식 지도</h1><p id="heroDescription">비슷한 기술 주제를 한곳에 모으고, 각 주제 오른쪽에 발표자를 표시했습니다. 상단 버튼으로 발표자 기준 보기와 전환할 수 있습니다.</p><div class="legend" id="legend"></div></div>
+<div class="stats"><div class="stat"><b id="personCount">0</b><span>발표자</span></div><div class="stat"><b id="sessionCount">0</b><span>발표 기록</span></div><div class="stat"><b id="topicCount">0</b><span>세부 항목</span></div></div></section>
+<div class="root-wrap"><div class="root"><b id="rootTitle">기술 스터디</b><small id="rootSubtitle">분야 → 발표 주제 → 발표자</small></div></div>
+<p id="loadStatus" role="status">스터디 엑셀을 불러오는 중입니다.</p>
+<section id="map" class="map tech-mode"></section>
+<section class="common" id="commonSection" hidden><h3>공통 논의 및 기획</h3><div id="commonGrid" class="common-grid"></div></section>
+</main>
+<dialog id="detail"><div class="modal-head" id="modalHead"><div><h3 id="modalTitle"></h3></div><button class="close" onclick="detail.close()">✕</button></div><div class="modal-body"><div class="meta" id="modalMeta"></div><ul class="topic-list" id="modalItems"></ul><div class="links" id="modalLinks"></div></div></dialog>
+<script>
+const colors={"이건철":"#4f67d8","임국성":"#1f9d82","권오빈":"#db7b2b","박진영":"#9b5bc5","미분류":"#667085"};
+const categoryColors = {
+ "백엔드 · Java":"#3976c8", "데이터베이스 · 검색":"#167f72", "인프라 · 운영":"#526071",
+ "프론트엔드 · 웹":"#8b5dc2", "모바일 · 앱":"#b45b29", "보안 · 인증":"#a33b58",
+ "설계 · 개발문화":"#587526", "AI · 챗봇":"#4f67d8", "미분류":"#667085"
+};
+let records=[], common=[], personOrder=[], categoryOrder=[];
+let selectedYear="전체", viewMode="tech";
+const $=s=>document.querySelector(s);
+function esc(s){return String(s??"").replace(/[&<>"']/g,m=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[m]))}
+function groupBy(arr,keyOrFn){return arr.reduce((a,x)=>{const k=typeof keyOrFn==="function"?keyOrFn(x):x[keyOrFn];(a[k]??=[]).push(x);return a},Object.create(null))}
+const categoryOf = record => record.category;
+const personColor = person => Object.hasOwn(colors,person) ? colors[person] : colors["미분류"];
+const categoryColor = category => Object.hasOwn(categoryColors,category) ? categoryColors[category] : categoryColors["미분류"];
+const text = value => String(value ?? "").trim();
+const lines = value => text(value).split(/\r?\n/).map(text).filter(Boolean);
+function safeUrl(value){
+ try {
+   const url = new URL(value);
+   return ["https:","http:"].includes(url.protocol) ? url.href : null;
+ } catch { return null; }
+}
+function displayDate(value){
+ if(typeof value==="number"){
+   const date=XLSX.SSF.parse_date_code(value);
+   return date ? date.m+"/"+date.d : "";
+ }
+ if(value instanceof Date) return (value.getUTCMonth()+1)+"/"+value.getUTCDate();
+ return text(value);
+}
+function readRecords(workbook){
+ const sheet=workbook.Sheets["스터디 기록"];
+ if(!sheet) throw new Error("'스터디 기록' 시트가 없습니다.");
+ const [header=[], ...rows]=XLSX.utils.sheet_to_json(sheet,{header:1,defval:"",blankrows:false});
+ const required=["기록 ID","스터디 연도","회차","발표자","기록 유형","발표 제목","대표 분야"];
+ const columns=new Map(header.map((name,index)=>[text(name),index]));
+ const missing=required.filter(name=>!columns.has(name));
+ if(missing.length) throw new Error("필수 열이 없습니다. "+missing.join(", "));
+ const seen=new Set();
+ return rows.map((row,index)=>{
+   const value=name=>row[columns.get(name)];
+   const id=text(value("기록 ID")), year=text(value("스터디 연도")), title=text(value("발표 제목"));
+   const type=text(value("기록 유형")), round=text(value("회차")), person=text(value("발표자"));
+   if(!id || !/^\d{4}$/.test(year) || !title || !round || !person || !["발표","공통 논의"].includes(type)){
+     throw new Error("기록 ID, 연도, 회차, 발표자, 유형, 제목을 확인해 주세요. 데이터 "+(index+1)+"번째 기록");
+   }
+   if(seen.has(id)) throw new Error("중복된 기록 ID가 있습니다. "+id);
+   seen.add(id);
+   return {
+     id,year,title,type,round,person,
+     category:text(value("대표 분야"))||"미분류",
+     date:displayDate(value("원본 날짜")),
+     items:[title,...lines(value("세부 내용"))],
+     tags:text(value("기술 태그")),
+     urls:lines(value("자료 링크")).map(safeUrl).filter(Boolean)
+   };
+ });
+}
+function matches(record,query){
+ return (!query || [record.id,record.person,record.title,...record.items,record.category,record.tags].join(" ").toLowerCase().includes(query))
+   && (selectedYear==="전체" || record.year===selectedYear);
+}
+function getFiltered(){
+ const query=$("#search").value.trim().toLowerCase();
+ return records.filter(record=>matches(record,query));
+}
+function render(){
+ const filtered=getFiltered(), map=$("#map"); map.innerHTML="";
+ map.classList.toggle("tech-mode",viewMode==="tech");
+ if(viewMode==="tech") renderByTech(filtered,map); else renderByPerson(filtered,map);
+ if(!map.children.length) map.innerHTML='<div class="empty">검색 조건에 맞는 기록이 없습니다.</div>';
+ document.querySelectorAll(".node").forEach(n=>n.addEventListener("click",()=>openDetail(records[+n.dataset.id])));
+ const currentCommon=common.filter(record=>matches(record,$("#search").value.trim().toLowerCase()));
+ $("#commonSection").hidden=!currentCommon.length;
+ $("#commonGrid").innerHTML=currentCommon.map(r=>`<div class="common-item"><button type="button" data-common-id="${common.indexOf(r)}">${esc(r.title)}</button><small>${esc(r.year)}년 · ${esc(r.round)}</small></div>`).join("");
+ updateStats(filtered);
+}
+function renderByPerson(filtered,map){
+ const byPerson=groupBy(filtered,"person");
+ personOrder.filter(p=>records.some(r=>r.person===p)).forEach(person=>{
+   const rs=byPerson[person]||[]; if(!rs.length)return;
+   const byYear=groupBy(rs,"year"), branch=document.createElement("div");
+   branch.className="branch"; branch.style.setProperty("--accent",personColor(person));
+   const yearsHtml=Object.keys(byYear).sort().map(y=>{
+     const nodes=byYear[y].map(r=>`<button class="node" data-id="${records.indexOf(r)}"><strong>${esc(r.title)}</strong><small>${esc(r.round)} · ${esc(r.date)}</small></button>`).join("");
+     return `<section class="year"><div class="year-title" onclick="this.nextElementSibling.hidden=!this.nextElementSibling.hidden">${y}년 <span>${byYear[y].length}개</span></div><div class="nodes">${nodes}</div></section>`;
+   }).join("");
+   branch.innerHTML=`<article class="card"><div class="card-head" style="background:${personColor(person)}"><h2>${esc(person)}</h2><span>${rs.length}개 기록</span></div><div class="card-body">${yearsHtml}</div></article>`;
+   map.appendChild(branch);
+ });
+}
+function renderByTech(filtered,map){
+ const byCategory=groupBy(filtered,categoryOf);
+ categoryOrder.forEach(category=>{
+   const rs=byCategory[category]||[]; if(!rs.length)return;
+   const branch=document.createElement("div"); branch.className="branch"; branch.style.setProperty("--accent",categoryColor(category));
+   const byYear=groupBy(rs,"year");
+   const yearsHtml=Object.keys(byYear).sort().map(y=>{
+     const nodes=byYear[y].map(r=>`<button class="node" data-id="${records.indexOf(r)}"><span class="node-row"><strong>${esc(r.title)}</strong><span class="presenter" style="background:${personColor(r.person)}">${esc(r.person)}</span></span><small>${esc(r.round)} · ${esc(r.date)}</small></button>`).join("");
+     return `<section class="year"><div class="year-title" onclick="this.nextElementSibling.hidden=!this.nextElementSibling.hidden">${y}년 <span>${byYear[y].length}개</span></div><div class="nodes">${nodes}</div></section>`;
+   }).join("");
+   const presenters=[...new Set(rs.map(r=>r.person))].join(" · ");
+   branch.innerHTML=`<article class="card"><div class="card-head" style="background:${categoryColor(category)}"><h2>${esc(category)}</h2><span>${rs.length}개 주제</span></div><div class="card-body"><div class="tech-summary">발표자: ${esc(presenters)}</div>${yearsHtml}</div></article>`;
+   map.appendChild(branch);
+ });
+}
+function setView(mode){
+ viewMode=mode;
+ document.querySelectorAll(".view-btn").forEach(b=>b.classList.toggle("active",b.dataset.view===mode));
+ if(mode==="tech"){
+   $("#heroTitle").textContent="기술을 중심으로 연결한 지식 지도";
+   $("#heroDescription").textContent="비슷한 기술 주제를 한곳에 모으고, 각 주제 오른쪽에 발표자를 표시했습니다. 상단 버튼으로 발표자 기준 보기와 전환할 수 있습니다.";
+   $("#rootTitle").textContent="기술 스터디"; $("#rootSubtitle").textContent="분야 → 발표 주제 → 발표자";
+ } else {
+   $("#heroTitle").textContent="발표자별로 쌓아온 기술 기록";
+   $("#heroDescription").textContent="발표자 → 연도 → 회차 순으로 기록을 확인합니다. 노드를 누르면 세부 주제와 원문 링크가 열립니다.";
+   $("#rootTitle").textContent="스터디"; $("#rootSubtitle").textContent="발표자 → 연도 → 발표 주제";
+ }
+ render();
+}
+function openDetail(r){
+ $("#modalHead").style.background=personColor(r.person); $("#modalTitle").textContent=r.title;
+ $("#modalMeta").textContent=`${categoryOf(r)} · ${r.person} · ${r.year}년 · ${r.round} · ${r.date}`;
+ $("#modalItems").innerHTML=(r.items.length?r.items:[r.title]).map(x=>`<li>${esc(x)}</li>`).join("");
+ $("#modalLinks").innerHTML=r.urls.map((u,i)=>`<a href="${esc(u)}" target="_blank" rel="noopener">관련 링크 ${i+1} ↗</a>`).join("");
+ $("#detail").showModal();
+}
+function updateStats(rs){$("#personCount").textContent=new Set(rs.map(r=>r.person)).size;$("#sessionCount").textContent=rs.length;$("#topicCount").textContent=rs.reduce((n,r)=>n+r.items.length,0)}
+async function loadStudy(){
+ try {
+   if(!window.XLSX) throw new Error("엑셀 처리 라이브러리를 불러오지 못했습니다.");
+   const response=await fetch("./study-records.xlsx",{cache:"no-cache"});
+   if(!response.ok) throw new Error("스터디 엑셀을 불러오지 못했습니다. (HTTP "+response.status+")");
+   const all=readRecords(XLSX.read(await response.arrayBuffer(),{type:"array"}));
+   records=all.filter(record=>record.type==="발표");
+   common=all.filter(record=>record.type==="공통 논의");
+   personOrder=[...new Set(records.map(record=>record.person))];
+   categoryOrder=[...new Set([...Object.keys(categoryColors),...records.map(categoryOf)])];
+   const years=[...new Set(all.map(record=>record.year))].sort();
+   const period=years.length>1 ? years[0]+"–"+years[years.length-1] : years[0];
+   if(period) $("#studyPeriod").textContent=period+" · 전체 발표자 기록";
+   $("#yearFilters").innerHTML=["전체",...years].map(y=>`<button class="chip ${y==="전체"?"active":""}" data-year="${y}">${y}</button>`).join("");
+   $("#legend").innerHTML=personOrder.map(p=>`<span><i class="dot" style="background:${personColor(p)}"></i>${esc(p)}</span>`).join("");
+   $("#loadStatus").hidden=true;
+   render();
+ } catch(error){
+   $("#loadStatus").textContent="데이터 로딩 실패. "+error.message;
+ }
+}
+$("#yearFilters").addEventListener("click",e=>{if(!e.target.dataset.year)return;selectedYear=e.target.dataset.year;document.querySelectorAll(".chip").forEach(x=>x.classList.toggle("active",x===e.target));render()});
+document.querySelector(".view-toggle").addEventListener("click",e=>{if(e.target.dataset.view)setView(e.target.dataset.view)});
+$("#search").addEventListener("input",render);
+$("#detail").addEventListener("click",e=>{if(e.target===$("#detail"))$("#detail").close()});
+$("#commonGrid").addEventListener("click",e=>{
+ if(e.target.dataset.commonId!==undefined) openDetail(common[Number(e.target.dataset.commonId)]);
+});
+document.addEventListener("DOMContentLoaded",loadStudy,{once:true});
+</script></body></html>
