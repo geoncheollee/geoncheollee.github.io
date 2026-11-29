@@ -2,85 +2,127 @@
 <html lang="ko">
 <head>
   <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>스터디 데이터 조회</title>
-  <!-- 엑셀 파싱용 SheetJS 라이브러리 -->
   <script src="https://cdn.sheetjs.com/xlsx-latest/package/dist/xlsx.full.min.js"></script>
   <style>
-    table { border-collapse: collapse; width: 100%; margin-top: 15px; }
-    th, td { border: 1px solid #ccc; padding: 8px; text-align: left; }
+    body { margin: 20px; font-family: system-ui, sans-serif; }
+    select { font: inherit; margin: 0 8px; padding: 5px 8px; }
+    .table-scroll { overflow: auto; margin-top: 15px; }
+    table { border-collapse: collapse; min-width: 100%; }
+    caption { text-align: left; font-weight: bold; padding-bottom: 8px; }
+    th, td { border: 1px solid #ccc; padding: 8px; text-align: left; vertical-align: top; white-space: pre-wrap; min-width: 6rem; }
     th { background-color: #f4f4f4; }
   </style>
 </head>
 <body>
-
-  <h2>📚 스터디 목록 데이터</h2>
-  <div id="loading">엑셀 데이터를 가져오는 중...</div>
-  <table id="excel-table" style="display:none;">
-    <thead id="table-head"></thead>
-    <tbody id="table-body"></tbody>
-  </table>
+  <h1>스터디 목록 데이터</h1>
+  <label id="sheet-picker" hidden>시트 <select id="sheet-select"></select></label>
+  <p id="status" role="status">엑셀 데이터를 가져오는 중...</p>
+  <div id="sheet-view" class="table-scroll"></div>
 
   <script>
-    // 페이지 접속 시 자동으로 실행
-    document.addEventListener("DOMContentLoaded", async () => {
-      // 한글 파일명은 encodeURIComponent 처리
-      //const excelUrl = "../../../blob/ebac171e1849bdf2b8fc952cef8e3a1fcd54f29c/page/study/" + encodeURIComponent("스터디.xlsx");
-      const excelUrl = "https://raw.githubusercontent.com/geoncheollee/geoncheollee.github.io/ebac171e1849bdf2b8fc952cef8e3a1fcd54f29c/page/study/%EC%8A%A4%ED%84%B0%EB%94%94.xlsx";
+    const excelUrl = "https://raw.githubusercontent.com/geoncheollee/geoncheollee.github.io/ebac171e1849bdf2b8fc952cef8e3a1fcd54f29c/page/study/%EC%8A%A4%ED%84%B0%EB%94%94.xlsx";
+    const sheetPicker = document.getElementById("sheet-picker");
+    const sheetSelect = document.getElementById("sheet-select");
+    const status = document.getElementById("status");
+    const sheetView = document.getElementById("sheet-view");
 
+    async function loadWorkbook() {
       try {
-        // 1. 엑셀 파일 가져오기
+        if (!window.XLSX) throw new Error("엑셀 처리 라이브러리를 불러올 수 없습니다.");
         const response = await fetch(excelUrl);
-        if (!response.ok) throw new Error("엑셀 파일을 불러올 수 없습니다.");
-        
-        const arrayBuffer = await response.arrayBuffer();
+        if (!response.ok) throw new Error("엑셀 파일을 불러올 수 없습니다. (" + response.status + ")");
 
-        // 2. SheetJS로 바이너리 읽기
-        const workbook = XLSX.read(arrayBuffer, { type: "array" });
+        const workbook = XLSX.read(await response.arrayBuffer(), { type: "array" });
+        if (!workbook.SheetNames.length) {
+          status.textContent = "엑셀에 시트가 없습니다.";
+          return;
+        }
 
-        // 3. 첫 번째 시트 데이터 JSON 변환
-        const sheetName = workbook.SheetNames[0];
-        const worksheet = workbook.Sheets[sheetName];
-        const jsonData = XLSX.utils.sheet_to_json(worksheet);
+        const sheetInfo = workbook.Workbook?.Sheets;
+        workbook.SheetNames.forEach((name, index) => {
+          const label = sheetInfo?.[index]?.Hidden ? name + " (숨김)" : name;
+          sheetSelect.add(new Option(label, name));
+        });
 
-        console.log("수집된 엑셀 데이터:", jsonData);
-
-        // 4. 화면에 테이블 형태로 출력
-        renderTable(jsonData);
-
-        document.getElementById("loading").style.display = "none";
-        document.getElementById("excel-table").style.display = "table";
-
+        sheetSelect.value = workbook.SheetNames.find((_, index) => !sheetInfo?.[index]?.Hidden)
+          ?? workbook.SheetNames[0];
+        const renderSelected = () => renderSheet(sheetSelect.value, workbook.Sheets[sheetSelect.value]);
+        sheetSelect.addEventListener("change", renderSelected);
+        sheetPicker.hidden = false;
+        renderSelected();
       } catch (error) {
         console.error(error);
-        document.getElementById("loading").innerText = "데이터 로딩 실패: " + error.message;
+        status.textContent = "데이터 로딩 실패: " + error.message;
       }
-    });
-
-    // JSON 데이터를 HTML 테이블로 변환하는 함수
-    function renderTable(data) {
-      if (data.length === 0) return;
-
-      const thead = document.getElementById("table-head");
-      const tbody = document.getElementById("table-body");
-
-      // 컬럼 헤더 세팅
-      const headers = Object.keys(data[0]);
-      let headRow = "<tr>";
-      headers.forEach(h => headRow += `<th>${h}</th>`);
-      headRow += "</tr>";
-      thead.innerHTML = headRow;
-
-      // 데이터 행 세팅
-      let bodyRows = "";
-      data.forEach(row => {
-        bodyRows += "<tr>";
-        headers.forEach(h => {
-          bodyRows += `<td>${row[h] !== undefined ? row[h] : ""}</td>`;
-        });
-        bodyRows += "</tr>";
-      });
-      tbody.innerHTML = bodyRows;
     }
+
+    function usedRange(worksheet) {
+      let bounds;
+      for (const [address, cell] of Object.entries(worksheet ?? {})) {
+        if (address.startsWith("!") || cell.v == null || cell.v === "") continue;
+        const { r, c } = XLSX.utils.decode_cell(address);
+        if (!bounds) bounds = { s: { r, c }, e: { r, c } };
+        bounds.s.r = Math.min(bounds.s.r, r);
+        bounds.s.c = Math.min(bounds.s.c, c);
+        bounds.e.r = Math.max(bounds.e.r, r);
+        bounds.e.c = Math.max(bounds.e.c, c);
+      }
+      return bounds;
+    }
+
+    function renderSheet(name, worksheet) {
+      sheetView.replaceChildren();
+      const range = usedRange(worksheet);
+      status.textContent = range ? "" : name + " 시트에 표시할 데이터가 없습니다.";
+      if (!range) return;
+
+      const starts = new Map();
+      const covered = new Set();
+      for (const merge of worksheet["!merges"] ?? []) {
+        if (merge.s.r < range.s.r || merge.s.r > range.e.r ||
+            merge.s.c < range.s.c || merge.s.c > range.e.c) continue;
+        const endRow = Math.min(merge.e.r, range.e.r);
+        const endCol = Math.min(merge.e.c, range.e.c);
+        const start = XLSX.utils.encode_cell(merge.s);
+        starts.set(start, { rows: endRow - merge.s.r + 1, cols: endCol - merge.s.c + 1 });
+
+        for (let r = merge.s.r; r <= endRow; r++) {
+          for (let c = merge.s.c; c <= endCol; c++) {
+            const address = XLSX.utils.encode_cell({ r, c });
+            if (address !== start) covered.add(address);
+          }
+        }
+      }
+
+      const table = document.createElement("table");
+      table.createCaption().textContent = name;
+      const head = table.createTHead();
+      const body = table.createTBody();
+      for (let r = range.s.r; r <= range.e.r; r++) {
+        const isHeader = r === range.s.r;
+        const row = (isHeader ? head : body).insertRow();
+        for (let c = range.s.c; c <= range.e.c; c++) {
+          const address = XLSX.utils.encode_cell({ r, c });
+          if (covered.has(address)) continue;
+
+          const cell = document.createElement(isHeader ? "th" : "td");
+          if (isHeader) cell.scope = "col";
+          const merge = starts.get(address);
+          if (merge) {
+            cell.rowSpan = merge.rows;
+            cell.colSpan = merge.cols;
+          }
+          const value = worksheet[address];
+          cell.textContent = value ? XLSX.utils.format_cell(value) : "";
+          row.append(cell);
+        }
+      }
+      sheetView.append(table);
+    }
+
+    loadWorkbook();
   </script>
 </body>
 </html>
