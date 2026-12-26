@@ -13,8 +13,8 @@ const branch = "main";
 
 const editableFields = [
   { name: "발표 제목", required: true, wide: true },
-  { name: "발표자", required: true },
-  { name: "대표 분야" },
+  { name: "발표자", label: "담당자", required: true },
+  { name: "대표 분야", label: "카테고리" },
   { name: "기술 태그", wide: true },
   { name: "세부 내용", multiline: true },
   { name: "자료 링크", multiline: true },
@@ -23,7 +23,7 @@ const newRecordFields = [
   ...editableFields,
   { name: "스터디 연도", required: true },
   { name: "회차", required: true },
-  { name: "원본 날짜", type: "date" },
+  { name: "원본 날짜", label: "날짜", type: "date" },
   { name: "기록 유형", options: ["발표", "공통 논의"] },
 ];
 
@@ -125,10 +125,27 @@ async function readWorkbook(content) {
   const categorySheet = sheets.find(item => item.getAttribute("name") === categorySheetName);
   const categoryPath = categorySheet ? getSheetPath(categorySheet) : null;
   const categoryXml = categoryPath ? await readXml(zip, categoryPath) : null;
-  const registered = categoryXml ? readRows(categoryXml).slice(1).map(row => cellText(cells(row)[0], strings).trim()) : [];
-  const inUse = rows.map(row => cellText(getCell(row, "대표 분야"), strings).trim());
-  const categories = [...new Set([...registered, ...inUse].filter(Boolean))].sort((a,b) => a.localeCompare(b, "ko"));
-  return { zip, path, xml, bookXml, relationships, columns, rows, header, strings, getCell, categoryPath, categories };
+  const categorySettings = new Map();
+  if (categoryXml) {
+    readRows(categoryXml).slice(1).forEach(row => {
+      const rowCells = cells(row);
+      const name = cellText(rowCells.find(cell => columnOf(cell) === "A"), strings).trim();
+      if (name) categorySettings.set(name, cellText(rowCells.find(cell => columnOf(cell) === "B"), strings).trim() !== "숨김");
+    });
+  }
+  const presenters = new Set();
+  const tags = new Set();
+  rows.forEach(row => {
+    const name = cellText(getCell(row, "대표 분야"), strings).trim();
+    if (name && !categorySettings.has(name)) categorySettings.set(name, true);
+    const person = cellText(getCell(row, "발표자"), strings).trim();
+    if (person) presenters.add(person);
+    cellText(getCell(row, "기술 태그"), strings).split(/[,\r\n]+/).forEach(value => {
+      const tag = value.trim();
+      if (tag) tags.add(tag);
+    });
+  });
+  return { zip, path, xml, bookXml, relationships, columns, rows, header, strings, getCell, categoryPath, categorySettings, presenters, tags };
 }
 
 function recordFields(book, id) {
@@ -267,75 +284,130 @@ async function saveCategories(book, categories) {
   const xml = document.implementation.createDocument(spreadsheetNS, "worksheet");
   const sheetData = createSheetElement(xml, "sheetData");
   xml.documentElement.append(sheetData);
-  [categorySheetName, ...categories].forEach((name, index) => {
+  const entries = [[categorySheetName, "표시 여부"], ...Array.from(categories, ([name, visible]) => [name, visible ? "표시" : "숨김"])];
+  entries.forEach(([name, visibility], index) => {
     const row = createSheetElement(xml, "row");
     row.setAttribute("r", index + 1);
     sheetData.append(row);
     writeTextCell(xml, row, { column: "A" }, name);
+    writeTextCell(xml, row, { column: "B" }, visibility);
   });
   saveXml(book.zip, file, xml);
 }
 
-async function updateCategory(book, oldName, newName) {
-  if (oldName === newName) return false;
-  if (book.categories.includes(newName)) throw new Error("이미 등록된 카테고리입니다.");
-  const matching = oldName ? book.rows.map(row => ({ row, cell: book.getCell(row, "대표 분야") }))
-    .filter(({ cell }) => cellText(cell, book.strings).trim() === oldName) : [];
+function categoryRecords(book, name) {
+  return book.rows.map(row => ({ row, cell: book.getCell(row, "대표 분야") }))
+    .filter(({ cell }) => cellText(cell, book.strings).trim() === name);
+}
+
+async function updateCategory(book, oldName, newName, visible) {
+  const categories = new Map(book.categorySettings);
+  if (oldName === newName && categories.get(oldName) === visible) return false;
+  if (newName && oldName !== newName && categories.has(newName)) throw new Error("이미 등록된 카테고리입니다.");
+  const matching = oldName && oldName !== newName
+    ? categoryRecords(book, oldName) : [];
   if (matching.some(({ cell }) => elements(cell, "f").length)) {
-    throw new Error("수식으로 지정된 기록이 있어 이 카테고리의 이름을 바꿀 수 없습니다.");
+    throw new Error("수식으로 분야가 지정된 기록이 있어 이 카테고리를 변경할 수 없습니다.");
   }
   matching.forEach(({ row, cell }) => writeTextCell(book.xml, row, { cell }, newName));
   if (matching.length) saveXml(book.zip, book.path, book.xml);
-  const categories = [...book.categories.filter(name => name !== oldName), newName];
+  if (oldName) categories.delete(oldName);
+  if (newName) categories.set(newName, visible);
   await saveCategories(book, categories);
   return true;
 }
 
-function renderForm(book) {
+function localDate() {
+  const date = new Date();
+  const twoDigits = value => String(value).padStart(2, "0");
+  return date.getFullYear() + "-" + twoDigits(date.getMonth() + 1) + "-" + twoDigits(date.getDate());
+}
+
+function attachTagSuggestions(input, rawTags) {
+  const tags = [...rawTags].sort((a,b) => a.localeCompare(b, "ko"));
+  const suggestions = byId("tagOptions");
+  const update = () => {
+    const comma = input.value.lastIndexOf(",");
+    const previous = input.value.slice(0, comma + 1);
+    const suffix = input.value.slice(comma + 1);
+    const leadingSpace = suffix.match(/^\s*/)[0];
+    const used = new Set(previous.split(",").map(tag => tag.trim().toLowerCase()));
+    suggestions.replaceChildren(...tags.filter(tag => !used.has(tag.toLowerCase()))
+      .map(tag => new Option(previous + leadingSpace + tag, previous + leadingSpace + tag)));
+  };
+  input.setAttribute("list", suggestions.id);
+  input.addEventListener("input", update);
+  update();
+}
+
+function renderForm(book, selectedCategory = "") {
+  const categories = [...book.categorySettings.keys()].sort((a,b) => a.localeCompare(b, "ko"));
   const fields = mode === "edit" ? recordFields(book, recordId).fields
     : mode === "add" ? newRecordFields
     : [
-      { name: "카테고리", options: ["", ...book.categories], placeholder: "새 카테고리 추가", wide: true },
+      { name: "카테고리", options: ["", ...categories], placeholder: "새 카테고리 등록", wide: true },
       { name: "카테고리 이름", required: true, wide: true },
+      { name: "표시 여부", options: ["표시", "숨김"], wide: true },
     ];
   byId("recordId").hidden = mode !== "edit";
   byId("recordId").textContent = mode === "edit" ? "기록 ID " + recordId : "";
   const options = byId("categoryOptions");
-  options.replaceChildren(...book.categories.map(name => new Option(name, name)));
+  options.replaceChildren(...categories.map(name => new Option(name, name)));
+  byId("presenterOptions").replaceChildren(...[...book.presenters].sort((a,b) => a.localeCompare(b, "ko")).map(name => new Option(name, name)));
+  byId("deleteCategory").hidden = true;
+  byId("save").textContent = mode === "categories" ? "등록" : "저장";
   byId("recordFields").replaceChildren(...fields.map((field, index) => {
     const group = document.createElement("div");
     if (field.wide || field.multiline) group.className = "wide";
     const label = document.createElement("label");
     const input = document.createElement(field.options ? "select" : field.multiline ? "textarea" : "input");
     label.htmlFor = input.id = "field-" + index;
-    label.textContent = field.name + (field.formula ? " · 수식" : "");
+    label.textContent = (field.label ?? field.name) + (field.formula ? " · 수식" : "");
     if (field.options) {
       input.replaceChildren(...field.options.map(name => new Option(name || field.placeholder, name)));
     } else {
       if (field.type) input.type = field.type;
       if (field.name === "대표 분야") input.setAttribute("list", "categoryOptions");
-      input.value = field.value ?? (field.name === "스터디 연도" ? String(new Date().getFullYear()) : "");
+      if (field.name === "발표자") input.setAttribute("list", "presenterOptions");
+      const defaults = {
+        "스터디 연도": String(new Date().getFullYear()),
+        "원본 날짜": localDate(),
+        "대표 분야": params.get("category") ?? "",
+      };
+      input.value = field.value ?? defaults[field.name] ?? "";
       input.defaultValue = input.value;
       input.readOnly = field.formula ?? false;
       input.maxLength = 32767;
     }
+    if (field.name === "기술 태그") attachTagSuggestions(input, book.tags);
     input.required = field.required ?? false;
     group.append(label, input);
     return group;
   }));
   if (mode === "categories") {
-    byId("field-0").addEventListener("change", () => {
-      byId("field-1").value = byId("field-0").value;
+    const select = byId("field-0");
+    const fillCategory = () => {
+      const name = select.value;
+      byId("field-1").value = name;
+      byId("field-2").value = book.categorySettings.get(name) === false ? "숨김" : "표시";
+      byId("deleteCategory").hidden = !name;
+      byId("save").textContent = name ? "수정 저장" : "등록";
+    };
+    select.addEventListener("change", () => {
+      fillCategory();
       byId("field-1").focus();
     });
+    select.value = selectedCategory;
+    fillCategory();
   }
 }
 
 function validatedValue(field, raw) {
   const value = raw.trim();
-  if (field.required && !value) throw new Error(field.name + "을(를) 입력해 주세요.");
+  const label = field.label ?? field.name;
+  if (field.required && !value) throw new Error(label + "을(를) 입력해 주세요.");
   if (/[\u0000-\u0008\u000b\u000c\u000e-\u001f\ufffe\uffff]/u.test(value) || value.length > 32767) {
-    throw new Error(field.name + "에 저장할 수 없는 값이 있습니다.");
+    throw new Error(label + "에 저장할 수 없는 값이 있습니다.");
   }
   if (field.name === "스터디 연도" && !/^[1-9]\d{3}$/.test(value)) {
     throw new Error("스터디 연도를 네 자리 숫자로 입력해 주세요.");
@@ -389,14 +461,29 @@ byId("saveForm").addEventListener("submit", async event => {
     const book = await readWorkbook(snapshot.content);
     let newId;
     let message;
+    let activeCategory = "";
     if (mode === "categories") {
       const oldName = byId("field-0").value;
-      const newName = validatedValue({ name:"카테고리 이름", required:true }, byId("field-1").value);
-      if (!await updateCategory(book, oldName, newName)) {
+      const deleting = event.submitter === byId("deleteCategory");
+      if (deleting) {
+        if (!oldName) return;
+        const count = categoryRecords(book, oldName).length;
+        const prompt = count
+          ? "‘" + oldName + "’ 카테고리를 삭제할까요?\n연결된 기록 " + count + "건은 미분류로 이동합니다."
+          : "‘" + oldName + "’ 카테고리를 삭제할까요?";
+        if (!window.confirm(prompt)) {
+          status("삭제를 취소했습니다.");
+          return;
+        }
+      }
+      const newName = deleting ? "" : validatedValue({ name:"카테고리 이름", required:true }, byId("field-1").value);
+      const visible = byId("field-2").value === "표시";
+      if (!await updateCategory(book, oldName, newName, visible)) {
         status("수정된 항목이 없습니다.");
         return;
       }
-      message = oldName ? "Rename study category" : "Add study category";
+      activeCategory = newName;
+      message = deleting ? "Delete study category" : oldName ? "Update study category" : "Add study category";
     } else if (mode === "add") {
       const values = Object.fromEntries(newRecordFields.map((field, index) => [
         field.name, validatedValue(field, byId("field-" + index).value),
@@ -430,7 +517,7 @@ byId("saveForm").addEventListener("submit", async event => {
       history.replaceState(null, "", "./edit.html?id=" + encodeURIComponent(newId));
       byId("heading").textContent = "스터디 기록 편집";
     }
-    renderForm(savedBook);
+    renderForm(savedBook, activeCategory);
     const commit = byId("commitLink");
     commit.href = `https://github.com/${repository}/commit/${encodeURIComponent(result.commit.sha)}`;
     commit.hidden = false;

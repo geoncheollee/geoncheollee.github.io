@@ -31,6 +31,8 @@ button:disabled{opacity:.55;cursor:default}
 #status{min-height:1.55em;margin:10px 0;color:#233357;overflow-wrap:anywhere}
 #status[data-error]{color:#a12e32}
 #saveForm button{margin-top:16px}
+.danger{background:white;color:#a12e32;border:1px solid #c78386}
+.record-actions{display:flex;gap:10px;flex-wrap:wrap}
 @media(max-width:460px){.fields{grid-template-columns:1fr}.panel{padding:15px}}
 </style>
 </head>
@@ -51,7 +53,12 @@ button:disabled{opacity:.55;cursor:default}
 <p class="record-id" id="recordId"></p>
 <div class="fields" id="recordFields"></div>
 <datalist id="categoryOptions"></datalist>
+<datalist id="presenterOptions"></datalist>
+<datalist id="tagOptions"></datalist>
+<div class="record-actions">
 <button type="submit" id="save">저장</button>
+<button class="danger" type="submit" id="deleteCategory" formnovalidate hidden>카테고리 삭제</button>
+</div>
 </fieldset>
 </form>
 <p id="status" role="status" aria-live="polite"></p>

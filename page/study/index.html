@@ -34,6 +34,7 @@ dialog{width:min(680px,calc(100% - 28px));border:0;border-radius:20px;padding:0;
 .modal-body{padding:22px} .meta{color:var(--muted);font-size:13px;margin-bottom:16px} .topic-list{margin:0;padding-left:20px;line-height:1.8} .links{margin-top:18px;display:grid;gap:7px} .links a{color:#415ac4;overflow-wrap:anywhere}
 .edit-action{background:#233357;border:1px solid #233357;border-radius:10px;color:white;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;font:inherit;font-weight:650;padding:8px 12px;text-decoration:none;white-space:nowrap}
 .edit-action:disabled{cursor:default;opacity:.55}.edit-actions,.modal-actions{display:flex;gap:8px;align-items:flex-start;flex-wrap:wrap}.modal-actions .edit-action,.edit-actions a{background:white;color:#233357}.modal-actions .edit-action{border-color:white}.record-picker select{display:block;width:100%;min-width:0;margin:6px 0 14px;padding:9px;border:1px solid #cdd7e6;border-radius:8px;font:inherit;color:inherit;background:white}
+.category-actions{display:flex;align-items:center;gap:7px;flex-wrap:wrap;justify-content:flex-end}.category-actions .edit-action{background:white;border-color:white;color:#233357;font-size:12px;padding:4px 8px}
 .legend{display:flex;gap:10px;flex-wrap:wrap;margin-top:13px;color:var(--muted);font-size:12px} .dot{width:9px;height:9px;border-radius:50%;display:inline-block;margin-right:4px}
 @media(max-width:1100px){.map,.map.tech-mode{grid-template-columns:repeat(2,1fr)}.map:before,.branch:before{display:none}.branch{padding-top:0}}
 @media(max-width:700px){.hero{grid-template-columns:1fr}.map,.map.tech-mode{grid-template-columns:1fr}.root-wrap{padding-bottom:18px}.root:after{display:none}.search{width:100%;min-width:0}}
@@ -75,11 +76,13 @@ const categoryColors = {
  "설계 · 개발문화":"#587526", "AI · 챗봇":"#4f67d8", "미분류":"#667085"
 };
 let records=[], common=[], personOrder=[], categoryOrder=[];
+let categorySettings=new Map();
 let selectedYear="전체", viewMode="tech";
 const $=s=>document.querySelector(s);
 function esc(s){return String(s??"").replace(/[&<>"']/g,m=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[m]))}
 function groupBy(arr,keyOrFn){return arr.reduce((a,x)=>{const k=typeof keyOrFn==="function"?keyOrFn(x):x[keyOrFn];(a[k]??=[]).push(x);return a},Object.create(null))}
 const categoryOf = record => record.category;
+const categoryVisible = category => categorySettings.get(category)!==false;
 const personColor = person => Object.hasOwn(colors,person) ? colors[person] : colors["미분류"];
 const categoryColor = category => Object.hasOwn(categoryColors,category) ? categoryColors[category] : categoryColors["미분류"];
 const text = value => String(value ?? "").trim();
@@ -132,7 +135,7 @@ function matches(record,query){
 }
 function getFiltered(){
  const query=$("#search").value.trim().toLowerCase();
- return records.filter(record=>matches(record,query));
+ return records.filter(record=>categoryVisible(categoryOf(record)) && matches(record,query));
 }
 function render(){
  const filtered=getFiltered(), map=$("#map"); map.innerHTML="";
@@ -140,7 +143,7 @@ function render(){
  if(viewMode==="tech") renderByTech(filtered,map); else renderByPerson(filtered,map);
  if(!map.children.length) map.innerHTML='<div class="empty">검색 조건에 맞는 기록이 없습니다.</div>';
  document.querySelectorAll(".node").forEach(n=>n.addEventListener("click",()=>openDetail(records[+n.dataset.id])));
- const currentCommon=common.filter(record=>matches(record,$("#search").value.trim().toLowerCase()));
+ const currentCommon=common.filter(record=>categoryVisible(categoryOf(record)) && matches(record,$("#search").value.trim().toLowerCase()));
  $("#commonSection").hidden=!currentCommon.length;
  $("#commonGrid").innerHTML=currentCommon.map(r=>`<div class="common-item"><button type="button" data-common-id="${common.indexOf(r)}">${esc(r.title)}</button><small>${esc(r.year)}년 · ${esc(r.round)}</small></div>`).join("");
  updateStats(filtered);
@@ -161,8 +164,11 @@ function renderByPerson(filtered,map){
 }
 function renderByTech(filtered,map){
  const byCategory=groupBy(filtered,categoryOf);
+ const showEmpty=selectedYear==="전체" && !$("#search").value.trim();
  categoryOrder.forEach(category=>{
-   const rs=byCategory[category]||[]; if(!rs.length)return;
+   if(!categoryVisible(category)) return;
+   const rs=byCategory[category]||[];
+   if(!rs.length && !(showEmpty && categorySettings.has(category))) return;
    const branch=document.createElement("div"); branch.className="branch"; branch.style.setProperty("--accent",categoryColor(category));
    const byYear=groupBy(rs,"year");
    const yearsHtml=Object.keys(byYear).sort().map(y=>{
@@ -170,7 +176,9 @@ function renderByTech(filtered,map){
      return `<section class="year"><div class="year-title" onclick="this.nextElementSibling.hidden=!this.nextElementSibling.hidden">${y}년 <span>${byYear[y].length}개</span></div><div class="nodes">${nodes}</div></section>`;
    }).join("");
    const presenters=[...new Set(rs.map(r=>r.person))].join(" · ");
-   branch.innerHTML=`<article class="card"><div class="card-head" style="background:${categoryColor(category)}"><h2>${esc(category)}</h2><span>${rs.length}개 주제</span></div><div class="card-body"><div class="tech-summary">발표자: ${esc(presenters)}</div>${yearsHtml}</div></article>`;
+   const addUrl="./edit.html?mode=add&category="+encodeURIComponent(category);
+   const body=rs.length ? `<div class="tech-summary">발표자: ${esc(presenters)}</div>${yearsHtml}` : "";
+   branch.innerHTML=`<article class="card"><div class="card-head" style="background:${categoryColor(category)}"><h2>${esc(category)}</h2><div class="category-actions"><span>${rs.length}개 주제</span><a class="edit-action" href="${esc(addUrl)}" aria-label="${esc(category)} 기록 추가">기록 추가</a></div></div><div class="card-body">${body}</div></article>`;
    map.appendChild(branch);
  });
 }
@@ -202,7 +210,11 @@ async function loadStudy(){
    if(!window.XLSX) throw new Error("엑셀 처리 라이브러리를 불러오지 못했습니다.");
    const response=await fetch("./study-records.xlsx",{cache:"no-cache"});
    if(!response.ok) throw new Error("스터디 엑셀을 불러오지 못했습니다. (HTTP "+response.status+")");
-   const all=readRecords(XLSX.read(await response.arrayBuffer(),{type:"array"}));
+   const workbook=XLSX.read(await response.arrayBuffer(),{type:"array"});
+   const all=readRecords(workbook);
+   const settings=workbook.Sheets["카테고리"];
+   const categoryRows=settings ? XLSX.utils.sheet_to_json(settings,{header:1,defval:"",blankrows:false}).slice(1) : [];
+   categorySettings=new Map(categoryRows.filter(([name])=>text(name)).map(([name,visibility])=>[text(name),text(visibility)!=="숨김"]));
    records=all.filter(record=>record.type==="발표");
    common=all.filter(record=>record.type==="공통 논의");
    const picker=$("#recordForEdit");
@@ -211,8 +223,8 @@ async function loadStudy(){
      picker.add(new Option(`${record.year}년 · ${record.round} · ${record.person} · ${record.title}`,record.id));
    });
    $("#chooseEdit").disabled=!all.length;
-   personOrder=[...new Set(records.map(record=>record.person))];
-   categoryOrder=[...new Set([...Object.keys(categoryColors),...records.map(categoryOf)])];
+   personOrder=[...new Set(records.filter(record=>categoryVisible(categoryOf(record))).map(record=>record.person))];
+   categoryOrder=[...new Set([...Object.keys(categoryColors),...records.map(categoryOf),...categorySettings.keys()])];
    const years=[...new Set(all.map(record=>record.year))].sort();
    const period=years.length>1 ? years[0]+"–"+years[years.length-1] : years[0];
    if(period) $("#studyPeriod").textContent=period+" · 전체 발표자 기록";
