@@ -61,7 +61,6 @@ function setRememberedToken(value) {
 
 function refreshTokenControls() {
   const remembered = Boolean(readRememberedToken());
-  rememberToken.checked = remembered;
   tokenInput.placeholder = remembered ? "기억한 토큰 사용" : "";
   forgetToken.hidden = !remembered && !token;
 }

@@ -7,7 +7,7 @@
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'sha512-XMVd28F1oH/O71fzwBnV7HucLxVwtxf26XV8P4wPk26EDxuGZ91N8bsOttmnomcCD3CS5ZMRL50H0GgOHvegtg=='; style-src 'unsafe-inline'; connect-src https://api.github.com; base-uri 'none'; form-action 'none'">
 <title>스터디 기록 편집</title>
 <script defer src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js" integrity="sha512-XMVd28F1oH/O71fzwBnV7HucLxVwtxf26XV8P4wPk26EDxuGZ91N8bsOttmnomcCD3CS5ZMRL50H0GgOHvegtg==" crossorigin="anonymous"></script>
-<script defer src="./edit.js"></script>
+<script defer src="./edit.js?v=2"></script>
 <style>
 *{box-sizing:border-box}
 body{margin:0;background:#f4f7fb;color:#172033;font:16px/1.55 Pretendard,"Noto Sans KR",system-ui,sans-serif}
@@ -60,7 +60,7 @@ button:disabled{opacity:.55;cursor:default}
 <input type="password" id="githubToken" autocomplete="off" spellcheck="false" autocapitalize="none" aria-describedby="tokenHelp">
 <button type="submit" id="connect">GitHub 연결</button>
 </div>
-<label class="remember-token"><input type="checkbox" id="rememberToken"> 이 탭에서 토큰 기억</label>
+<label class="remember-token"><input type="checkbox" id="rememberToken" checked> 이 탭에서 토큰 기억</label>
 <p class="hint" id="tokenHelp"><a href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noopener noreferrer">Fine-grained 토큰 만들기</a> · geoncheollee 계정에서 geoncheollee.github.io 저장소를 선택하고 Contents를 Read and write로 설정하세요.</p>
 </form>
 <div class="token-actions"><button type="button" id="forgetToken" hidden>토큰 지우기 및 연결 해제</button></div>
