@@ -17,8 +17,8 @@ h1{margin:12px 0 18px;font-size:27px}
 .panel{background:white;border:1px solid #e3e8f1;border-radius:20px;box-shadow:0 12px 30px rgba(32,49,89,.10);padding:20px;margin:0 0 14px}
 fieldset{min-width:0;border:0;margin:0;padding:0}
 label{display:block;margin-bottom:4px;font-weight:650}
-input,textarea,button{font:inherit}
-input,textarea{display:block;width:100%;border:1px solid #b9c5d9;border-radius:9px;padding:8px 10px;color:inherit;background:#fff}
+input,textarea,select,button{font:inherit}
+input,textarea,select{display:block;width:100%;border:1px solid #b9c5d9;border-radius:9px;padding:8px 10px;color:inherit;background:#fff}
 textarea{min-height:86px;resize:vertical}
 button{background:#233357;color:white;border:0;border-radius:9px;padding:9px 16px;cursor:pointer}
 button:disabled{opacity:.55;cursor:default}
@@ -37,12 +37,12 @@ button:disabled{opacity:.55;cursor:default}
 <body>
 <main>
 <a href="./">← 스터디 마인드맵</a>
-<h1>스터디 기록 편집</h1>
+<h1 id="heading">스터디 기록 편집</h1>
 <form class="panel" id="connectForm" autocomplete="off">
 <label for="githubToken">GitHub 액세스 토큰</label>
 <div class="row">
 <input type="password" id="githubToken" required autocomplete="off" spellcheck="false" autocapitalize="none" aria-describedby="tokenHelp">
-<button type="submit" id="connect">기록 열기</button>
+<button type="submit" id="connect">편집 화면 열기</button>
 </div>
 <p class="hint" id="tokenHelp"><a href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noopener noreferrer">Fine-grained 토큰 만들기</a> · geoncheollee 계정에서 geoncheollee.github.io 저장소를 선택하고 Contents를 Read and write로 설정하세요.</p>
 </form>
@@ -50,6 +50,7 @@ button:disabled{opacity:.55;cursor:default}
 <fieldset id="fields">
 <p class="record-id" id="recordId"></p>
 <div class="fields" id="recordFields"></div>
+<datalist id="categoryOptions"></datalist>
 <button type="submit" id="save">저장</button>
 </fieldset>
 </form>

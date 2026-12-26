@@ -2,6 +2,9 @@
 
 const spreadsheetNS = "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
 const relationshipNS = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
+const categorySheetName = "카테고리";
+const workbookFile = "xl/workbook.xml";
+const workbookRelationsFile = "xl/_rels/workbook.xml.rels";
 const editors = new Set([8624096]); // geoncheollee
 const repository = "geoncheollee/geoncheollee.github.io";
 const workbookPath = "page/study/study-records.xlsx";
@@ -16,9 +19,18 @@ const editableFields = [
   { name: "세부 내용", multiline: true },
   { name: "자료 링크", multiline: true },
 ];
+const newRecordFields = [
+  ...editableFields,
+  { name: "스터디 연도", required: true },
+  { name: "회차", required: true },
+  { name: "원본 날짜", type: "date" },
+  { name: "기록 유형", options: ["발표", "공통 논의"] },
+];
 
 const byId = id => document.getElementById(id);
-const recordId = new URLSearchParams(location.search).get("id");
+const params = new URLSearchParams(location.search);
+let recordId = params.get("id");
+let mode = recordId ? "edit" : params.get("mode");
 let token = "";
 let snapshot;
 
@@ -71,56 +83,86 @@ function cellText(cell, sharedStrings) {
   return type === "s" ? sharedStrings[Number(value)] ?? "" : value;
 }
 
-async function readRecord(content, id) {
-  const zip = await JSZip.loadAsync(content, { base64: true });
-  const book = await readXml(zip, "xl/workbook.xml");
-  const sheet = elements(book, "sheet").find(item => item.getAttribute("name") === "스터디 기록");
-  if (!sheet) throw new Error("스터디 기록 시트가 없습니다.");
-  const relationships = await readXml(zip, "xl/_rels/workbook.xml.rels");
-  const relationId = sheet.getAttributeNS(relationshipNS, "id");
-  const relation = Array.from(relationships.documentElement.children).find(item => item.getAttribute("Id") === relationId);
+function relatedPath(part, relationship, id) {
+  const relation = Array.from(relationship.documentElement.children).find(item => item.getAttribute("Id") === id);
   const target = relation?.getAttribute("Target");
-  if (!target || relation.getAttribute("TargetMode") === "External") throw new Error("스터디 기록 시트의 경로를 읽을 수 없습니다.");
-  const path = new URL(target, "https://workbook.invalid/xl/workbook.xml").pathname.slice(1);
+  if (!target || relation.getAttribute("TargetMode") === "External") {
+    throw new Error("엑셀 내부 파일의 경로를 읽을 수 없습니다.");
+  }
+  return new URL(target, "https://workbook.invalid/" + part).pathname.slice(1);
+}
+
+const createSheetElement = (xml, name) => xml.createElementNS(spreadsheetNS, name);
+const saveXml = (zip, file, xml) => zip.file(file, new XMLSerializer().serializeToString(xml));
+
+function readRows(xml) {
+  const sheetData = elements(xml, "sheetData")[0];
+  if (!sheetData) throw new Error("엑셀 시트에서 행을 찾지 못했습니다.");
+  return elements(sheetData, "row");
+}
+
+async function readWorkbook(content) {
+  const zip = await JSZip.loadAsync(content, { base64: true });
+  const bookXml = await readXml(zip, workbookFile);
+  const relationships = await readXml(zip, workbookRelationsFile);
+  const sheets = elements(bookXml, "sheet");
+  const sheet = sheets.find(item => item.getAttribute("name") === "스터디 기록");
+  if (!sheet) throw new Error("스터디 기록 시트가 없습니다.");
+  const getSheetPath = item => relatedPath(workbookFile, relationships, item.getAttributeNS(relationshipNS, "id"));
+  const path = getSheetPath(sheet);
   const xml = await readXml(zip, path);
   const strings = zip.file("xl/sharedStrings.xml")
     ? elements(await readXml(zip, "xl/sharedStrings.xml"), "si").map(textRuns)
     : [];
 
-  const sheetData = elements(xml, "sheetData")[0];
-  const [header, ...rows] = Array.from(sheetData?.children ?? []);
+  const [header, ...rows] = readRows(xml);
   if (!header) throw new Error("스터디 기록이 비어 있습니다.");
   const columns = new Map(cells(header).map(cell => [cellText(cell, strings).trim(), columnOf(cell)]));
-  if (!["기록 ID", ...editableFields.map(field => field.name)].every(name => columns.get(name))) {
+  if (!["기록 ID", ...newRecordFields.map(field => field.name)].every(name => columns.get(name))) {
     throw new Error("스터디 기록 시트에 필수 열이 없습니다.");
   }
   const getCell = (row, name) => cells(row).find(cell => columnOf(cell) === columns.get(name));
-  const matches = rows.filter(row => cellText(getCell(row, "기록 ID"), strings).trim() === id);
+  const categorySheet = sheets.find(item => item.getAttribute("name") === categorySheetName);
+  const categoryPath = categorySheet ? getSheetPath(categorySheet) : null;
+  const categoryXml = categoryPath ? await readXml(zip, categoryPath) : null;
+  const registered = categoryXml ? readRows(categoryXml).slice(1).map(row => cellText(cells(row)[0], strings).trim()) : [];
+  const inUse = rows.map(row => cellText(getCell(row, "대표 분야"), strings).trim());
+  const categories = [...new Set([...registered, ...inUse].filter(Boolean))].sort((a,b) => a.localeCompare(b, "ko"));
+  return { zip, path, xml, bookXml, relationships, columns, rows, header, strings, getCell, categoryPath, categories };
+}
+
+function recordFields(book, id) {
+  const matches = book.rows.filter(row => cellText(book.getCell(row, "기록 ID"), book.strings).trim() === id);
   if (matches.length !== 1) throw new Error("편집할 기록을 한 건으로 확인할 수 없습니다.");
   const row = matches[0];
   const fields = editableFields.map(field => {
-    const cell = getCell(row, field.name);
+    const cell = book.getCell(row, field.name);
     return {
       ...field,
       cell,
-      column: columns.get(field.name),
-      value: cellText(cell, strings),
+      column: book.columns.get(field.name),
+      value: cellText(cell, book.strings),
       formula: cell ? elements(cell, "f").length > 0 : false,
     };
   });
 
-  return { zip, path, xml, row, fields };
+  return { row, fields };
 }
 
-function writeTextCell(book, field, value) {
-  const create = name => book.xml.createElementNS(spreadsheetNS, name);
+function placeCell(xml, row, field) {
+  const create = name => createSheetElement(xml, name);
   const cell = field.cell ?? create("c");
   if (!field.cell) {
-    cell.setAttribute("r", field.column + book.row.getAttribute("r"));
-    const nextCell = cells(book.row).find(other => columnNumber(columnOf(other)) > columnNumber(field.column));
-    book.row.insertBefore(cell, nextCell ?? null);
+    cell.setAttribute("r", field.column + row.getAttribute("r"));
+    const nextCell = cells(row).find(other => columnNumber(columnOf(other)) > columnNumber(field.column));
+    row.insertBefore(cell, nextCell ?? null);
   }
+  return cell;
+}
 
+function writeTextCell(xml, row, field, value) {
+  const create = name => createSheetElement(xml, name);
+  const cell = placeCell(xml, row, field);
   // Inline strings keep edits separate from shared strings and preserve cell formatting.
   cell.setAttribute("t", "inlineStr");
   for (const child of Array.from(cell.children)) {
@@ -133,25 +175,177 @@ function writeTextCell(book, field, value) {
   text.textContent = value.replace(/_x[\da-f]{4}_/gi, match => "_x005F_" + match.slice(1));
   inline.append(text);
   cell.prepend(inline);
+  return cell;
+}
+
+function extendRange(element, previous, next) {
+  const ref = element?.getAttribute("ref");
+  if (!ref) return;
+  const match = ref.match(/^([A-Z]+\d+:)([A-Z]+)(\d+)$/);
+  if (match && Number(match[3]) === previous) element.setAttribute("ref", match[1] + match[2] + next);
+}
+
+async function addRecord(book, values) {
+  const last = book.rows.at(-1) ?? book.header;
+  const previous = Number(last.getAttribute("r"));
+  if (!Number.isInteger(previous) || previous < 1 || previous >= 1048576) {
+    throw new Error("스터디 기록 시트에 새 행을 추가할 수 없습니다.");
+  }
+  const next = previous + 1;
+  const row = createSheetElement(book.xml, "row");
+  row.setAttribute("r", next);
+  const id = values["스터디 연도"] + "-web-" + crypto.randomUUID();
+  values["기록 ID"] = id;
+  for (const [name, column] of book.columns) {
+    if (!column) continue;
+    const value = values[name] ?? "";
+    const cell = placeCell(book.xml, row, { column });
+    const style = book.getCell(last, name)?.getAttribute("s");
+    if (last !== book.header && style !== null && style !== undefined) cell.setAttribute("s", style);
+    if (name === "스터디 연도") {
+      cell.setAttribute("t", "n");
+      const number = createSheetElement(book.xml, "v");
+      number.textContent = value;
+      cell.append(number);
+    } else {
+      writeTextCell(book.xml, row, { cell }, value);
+    }
+  }
+  last.parentElement.append(row);
+  extendRange(elements(book.xml, "dimension")[0], previous, next);
+  extendRange(elements(book.xml, "autoFilter")[0], previous, next);
+
+  const tableParts = elements(book.xml, "tablePart");
+  if (tableParts.length) {
+    const relsFile = book.path.replace(/([^/]+)$/, "_rels/$1.rels");
+    const rels = await readXml(book.zip, relsFile);
+    for (const tablePart of tableParts) {
+      const file = relatedPath(book.path, rels, tablePart.getAttributeNS(relationshipNS, "id"));
+      const table = await readXml(book.zip, file);
+      const root = table.documentElement;
+      const oldRef = root.getAttribute("ref");
+      if (!/^A1:[A-Z]+\d+$/.test(oldRef) || Number(oldRef.match(/\d+$/)[0]) !== previous) continue;
+      extendRange(root, previous, next);
+      extendRange(elements(table, "autoFilter")[0], previous, next);
+      saveXml(book.zip, file, table);
+    }
+  }
+  saveXml(book.zip, book.path, book.xml);
+  return id;
+}
+
+async function saveCategories(book, categories) {
+  let file = book.categoryPath;
+  if (!file) {
+    const sheetList = elements(book.bookXml, "sheets")[0];
+    const sheetId = Math.max(...elements(book.bookXml, "sheet").map(sheet => Number(sheet.getAttribute("sheetId")))) + 1;
+    const relationId = "rIdStudyCategories" + crypto.randomUUID().replaceAll("-", "");
+    file = "xl/worksheets/" + relationId + ".xml";
+    const sheet = createSheetElement(book.bookXml, "sheet");
+    sheet.setAttribute("name", categorySheetName);
+    sheet.setAttribute("sheetId", sheetId);
+    sheet.setAttributeNS(relationshipNS, "r:id", relationId);
+    sheetList.append(sheet);
+
+    const root = book.relationships.documentElement;
+    const link = book.relationships.createElementNS(root.namespaceURI, "Relationship");
+    link.setAttribute("Id", relationId);
+    link.setAttribute("Type", relationshipNS + "/worksheet");
+    link.setAttribute("Target", "/" + file);
+    root.append(link);
+
+    const typesFile = "[Content_Types].xml";
+    const types = await readXml(book.zip, typesFile);
+    const override = types.createElementNS(types.documentElement.namespaceURI, "Override");
+    override.setAttribute("PartName", "/" + file);
+    override.setAttribute("ContentType", "application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml");
+    types.documentElement.append(override);
+    saveXml(book.zip, workbookFile, book.bookXml);
+    saveXml(book.zip, workbookRelationsFile, book.relationships);
+    saveXml(book.zip, typesFile, types);
+  }
+  const xml = document.implementation.createDocument(spreadsheetNS, "worksheet");
+  const sheetData = createSheetElement(xml, "sheetData");
+  xml.documentElement.append(sheetData);
+  [categorySheetName, ...categories].forEach((name, index) => {
+    const row = createSheetElement(xml, "row");
+    row.setAttribute("r", index + 1);
+    sheetData.append(row);
+    writeTextCell(xml, row, { column: "A" }, name);
+  });
+  saveXml(book.zip, file, xml);
+}
+
+async function updateCategory(book, oldName, newName) {
+  if (oldName === newName) return false;
+  if (book.categories.includes(newName)) throw new Error("이미 등록된 카테고리입니다.");
+  const matching = oldName ? book.rows.map(row => ({ row, cell: book.getCell(row, "대표 분야") }))
+    .filter(({ cell }) => cellText(cell, book.strings).trim() === oldName) : [];
+  if (matching.some(({ cell }) => elements(cell, "f").length)) {
+    throw new Error("수식으로 지정된 기록이 있어 이 카테고리의 이름을 바꿀 수 없습니다.");
+  }
+  matching.forEach(({ row, cell }) => writeTextCell(book.xml, row, { cell }, newName));
+  if (matching.length) saveXml(book.zip, book.path, book.xml);
+  const categories = [...book.categories.filter(name => name !== oldName), newName];
+  await saveCategories(book, categories);
+  return true;
 }
 
 function renderForm(book) {
-  byId("recordId").textContent = "기록 ID " + recordId;
-  byId("recordFields").replaceChildren(...book.fields.map((field, index) => {
+  const fields = mode === "edit" ? recordFields(book, recordId).fields
+    : mode === "add" ? newRecordFields
+    : [
+      { name: "카테고리", options: ["", ...book.categories], placeholder: "새 카테고리 추가", wide: true },
+      { name: "카테고리 이름", required: true, wide: true },
+    ];
+  byId("recordId").hidden = mode !== "edit";
+  byId("recordId").textContent = mode === "edit" ? "기록 ID " + recordId : "";
+  const options = byId("categoryOptions");
+  options.replaceChildren(...book.categories.map(name => new Option(name, name)));
+  byId("recordFields").replaceChildren(...fields.map((field, index) => {
     const group = document.createElement("div");
     if (field.wide || field.multiline) group.className = "wide";
     const label = document.createElement("label");
-    const input = document.createElement(field.multiline ? "textarea" : "input");
+    const input = document.createElement(field.options ? "select" : field.multiline ? "textarea" : "input");
     label.htmlFor = input.id = "field-" + index;
     label.textContent = field.name + (field.formula ? " · 수식" : "");
-    input.value = field.value;
-    input.defaultValue = input.value;
+    if (field.options) {
+      input.replaceChildren(...field.options.map(name => new Option(name || field.placeholder, name)));
+    } else {
+      if (field.type) input.type = field.type;
+      if (field.name === "대표 분야") input.setAttribute("list", "categoryOptions");
+      input.value = field.value ?? (field.name === "스터디 연도" ? String(new Date().getFullYear()) : "");
+      input.defaultValue = input.value;
+      input.readOnly = field.formula ?? false;
+      input.maxLength = 32767;
+    }
     input.required = field.required ?? false;
-    input.readOnly = field.formula;
-    input.maxLength = 32767;
     group.append(label, input);
     return group;
   }));
+  if (mode === "categories") {
+    byId("field-0").addEventListener("change", () => {
+      byId("field-1").value = byId("field-0").value;
+      byId("field-1").focus();
+    });
+  }
+}
+
+function validatedValue(field, raw) {
+  const value = raw.trim();
+  if (field.required && !value) throw new Error(field.name + "을(를) 입력해 주세요.");
+  if (/[\u0000-\u0008\u000b\u000c\u000e-\u001f\ufffe\uffff]/u.test(value) || value.length > 32767) {
+    throw new Error(field.name + "에 저장할 수 없는 값이 있습니다.");
+  }
+  if (field.name === "스터디 연도" && !/^[1-9]\d{3}$/.test(value)) {
+    throw new Error("스터디 연도를 네 자리 숫자로 입력해 주세요.");
+  }
+  if (field.name === "자료 링크" && value.split("\n").some(line => {
+    if (!line.trim()) return false;
+    try { return !["http:", "https:"].includes(new URL(line.trim()).protocol); }
+    catch { return true; }
+  })) throw new Error("자료 링크는 한 줄에 하나씩 http:// 또는 https:// 주소로 입력해 주세요.");
+  return value;
 }
 
 byId("connectForm").addEventListener("submit", async event => {
@@ -169,7 +363,7 @@ byId("connectForm").addEventListener("submit", async event => {
     const current = await github(contents + "?ref=" + branch, candidate);
     if (current.encoding !== "base64" || !current.content || !current.sha) throw new Error("GitHub에서 엑셀 파일의 내용을 읽지 못했습니다.");
 
-    const book = await readRecord(current.content, recordId);
+    const book = await readWorkbook(current.content);
     renderForm(book);
     snapshot = { content: current.content, sha: current.sha };
     token = candidate;
@@ -192,40 +386,51 @@ byId("saveForm").addEventListener("submit", async event => {
   byId("commitLink").hidden = true;
   status("저장하는 중입니다.");
   try {
-    const book = await readRecord(snapshot.content, recordId);
-    let changes = 0;
-    book.fields.forEach((field, index) => {
-      const input = byId("field-" + index);
-      if (field.formula || input.value === input.defaultValue) return;
-      const value = input.value.trim();
-      if (field.required && !value) throw new Error(field.name + "을(를) 입력해 주세요.");
-      if (/[\u0000-\u0008\u000b\u000c\u000e-\u001f\ufffe\uffff]/u.test(value)) {
-        throw new Error(field.name + "에 저장할 수 없는 문자가 있습니다.");
+    const book = await readWorkbook(snapshot.content);
+    let newId;
+    let message;
+    if (mode === "categories") {
+      const oldName = byId("field-0").value;
+      const newName = validatedValue({ name:"카테고리 이름", required:true }, byId("field-1").value);
+      if (!await updateCategory(book, oldName, newName)) {
+        status("수정된 항목이 없습니다.");
+        return;
       }
-      if (field.name === "자료 링크" && value.split("\n").some(line => {
-        if (!line.trim()) return false;
-        try { return !["http:", "https:"].includes(new URL(line.trim()).protocol); }
-        catch { return true; }
-      })) throw new Error("자료 링크는 한 줄에 하나씩 http:// 또는 https:// 주소로 입력해 주세요.");
-      writeTextCell(book, field, value);
-      changes += 1;
-    });
-    if (!changes) {
-      status("수정된 항목이 없습니다.");
-      return;
+      message = oldName ? "Rename study category" : "Add study category";
+    } else if (mode === "add") {
+      const values = Object.fromEntries(newRecordFields.map((field, index) => [
+        field.name, validatedValue(field, byId("field-" + index).value),
+      ]));
+      newId = await addRecord(book, values);
+      message = "Add study record " + newId;
+    } else {
+      const { row, fields } = recordFields(book, recordId);
+      const changes = fields.map((field, index) => ({ field, input: byId("field-" + index) }))
+        .filter(({ field, input }) => !field.formula && input.value !== input.defaultValue);
+      if (!changes.length) {
+        status("수정된 항목이 없습니다.");
+        return;
+      }
+      changes.forEach(({ field, input }) => writeTextCell(book.xml, row, field, validatedValue(field, input.value)));
+      saveXml(book.zip, book.path, book.xml);
+      message = "Update study record " + recordId;
     }
-    book.zip.file(book.path, new XMLSerializer().serializeToString(book.xml));
     const content = await book.zip.generateAsync({ type: "base64", compression: "DEFLATE" });
+    const savedBook = await readWorkbook(content);
     const result = await github(contents, token, {
       branch,
       sha: snapshot.sha,
       content,
-      message: "Update study record " + recordId,
+      message,
     });
     snapshot = { content, sha: result.content.sha };
-    byId("recordFields").querySelectorAll("input,textarea").forEach(input => {
-      if (input.value !== input.defaultValue) input.defaultValue = input.value = input.value.trim();
-    });
+    if (newId) {
+      mode = "edit";
+      recordId = newId;
+      history.replaceState(null, "", "./edit.html?id=" + encodeURIComponent(newId));
+      byId("heading").textContent = "스터디 기록 편집";
+    }
+    renderForm(savedBook);
     const commit = byId("commitLink");
     commit.href = `https://github.com/${repository}/commit/${encodeURIComponent(result.commit.sha)}`;
     commit.hidden = false;
@@ -237,7 +442,9 @@ byId("saveForm").addEventListener("submit", async event => {
   }
 });
 
-if (!recordId) {
+if (mode === "add") byId("heading").textContent = "스터디 기록 추가";
+else if (mode === "categories") byId("heading").textContent = "스터디 카테고리 관리";
+else if (!recordId) {
   byId("connectForm").hidden = true;
   status("마인드맵에서 기록을 연 뒤 편집을 선택해 주세요.", true);
 }
