@@ -14,6 +14,11 @@ body{margin:0;background:#f4f7fb;color:#172033;font:16px/1.55 Pretendard,"Noto S
 main{max-width:720px;margin:0 auto;padding:24px 16px 54px}
 a{color:#344da8}
 h1{margin:12px 0 18px;font-size:27px}
+.page-head,.settings-head{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+.settings-head h2{margin:0 0 10px;font-size:20px}
+.settings-head button,.page-head button{background:white;color:#233357;border:1px solid #b9c5d9}
+dialog{width:min(530px,calc(100% - 28px));border:1px solid #e3e8f1;border-radius:20px;padding:20px;color:inherit}
+dialog::backdrop{background:rgba(20,29,50,.52)}
 .panel{background:white;border:1px solid #e3e8f1;border-radius:20px;box-shadow:0 12px 30px rgba(32,49,89,.10);padding:20px;margin:0 0 14px}
 fieldset{min-width:0;border:0;margin:0;padding:0}
 label{display:block;margin-bottom:4px;font-weight:650}
@@ -32,8 +37,8 @@ button:disabled{opacity:.55;cursor:default}
 .wide{grid-column:1/-1}
 .hint,.record-id{font-size:14px;color:#526079}
 .record-id{margin:0 0 14px}
-#status{min-height:1.55em;margin:10px 0;color:#233357;overflow-wrap:anywhere}
-#status[data-error]{color:#a12e32}
+#status,#connectStatus{margin:10px 0;color:#233357;overflow-wrap:anywhere}
+#status[data-error],#connectStatus[data-error]{color:#a12e32}
 #saveForm button{margin-top:16px}
 .danger{background:white;color:#a12e32;border:1px solid #c78386}
 .record-actions{display:flex;gap:10px;flex-wrap:wrap}
@@ -43,16 +48,24 @@ button:disabled{opacity:.55;cursor:default}
 <body>
 <main>
 <a href="./">← 스터디 마인드맵</a>
+<div class="page-head">
 <h1 id="heading">스터디 기록 편집</h1>
-<form class="panel" id="connectForm" autocomplete="off">
+<button type="button" id="gitSettings">깃 설정</button>
+</div>
+<dialog id="gitDialog" aria-labelledby="gitDialogTitle">
+<div class="settings-head"><h2 id="gitDialogTitle">깃 설정</h2><button type="button" id="closeSettings">닫기</button></div>
+<form id="connectForm" autocomplete="off">
 <label for="githubToken">GitHub 액세스 토큰</label>
 <div class="row">
 <input type="password" id="githubToken" autocomplete="off" spellcheck="false" autocapitalize="none" aria-describedby="tokenHelp">
-<button type="submit" id="connect">편집 화면 열기</button>
+<button type="submit" id="connect">GitHub 연결</button>
 </div>
 <label class="remember-token"><input type="checkbox" id="rememberToken"> 이 탭에서 토큰 기억</label>
 <p class="hint" id="tokenHelp"><a href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noopener noreferrer">Fine-grained 토큰 만들기</a> · geoncheollee 계정에서 geoncheollee.github.io 저장소를 선택하고 Contents를 Read and write로 설정하세요.</p>
 </form>
+<div class="token-actions"><button type="button" id="forgetToken" hidden>토큰 지우기 및 연결 해제</button></div>
+<p id="connectStatus" role="status" aria-live="polite"></p>
+</dialog>
 <form class="panel" id="saveForm" autocomplete="off" hidden>
 <fieldset id="fields">
 <p class="record-id" id="recordId"></p>
@@ -66,7 +79,6 @@ button:disabled{opacity:.55;cursor:default}
 </div>
 </fieldset>
 </form>
-<div class="token-actions"><button type="button" id="forgetToken" hidden>토큰 지우기 및 연결 해제</button></div>
 <p id="status" role="status" aria-live="polite"></p>
 <a id="commitLink" hidden target="_blank" rel="noopener noreferrer">GitHub에서 커밋 보기 ↗</a>
 <noscript>편집하려면 JavaScript를 켜 주세요.</noscript>

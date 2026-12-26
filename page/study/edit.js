@@ -32,11 +32,14 @@ const byId = id => document.getElementById(id);
 const tokenInput = byId("githubToken");
 const rememberToken = byId("rememberToken");
 const forgetToken = byId("forgetToken");
+const gitDialog = byId("gitDialog");
+const gitSettings = byId("gitSettings");
 const params = new URLSearchParams(location.search);
 let recordId = params.get("id");
 let mode = recordId ? "edit" : params.get("mode");
 let token = "";
 let snapshot;
+let connecting = false;
 
 function readRememberedToken() {
   try {
@@ -64,9 +67,17 @@ function refreshTokenControls() {
 }
 
 function status(message, error = false) {
-  const output = byId("status");
+  const output = byId(gitDialog.open ? "connectStatus" : "status");
   output.textContent = message;
   output.toggleAttribute("data-error", error);
+}
+
+function showSettings() {
+  if (gitDialog.open) return;
+  refreshTokenControls();
+  byId("connectStatus").textContent = "";
+  gitDialog.showModal();
+  tokenInput.focus();
 }
 
 async function github(path, accessToken, body) {
@@ -453,44 +464,67 @@ function validatedValue(field, raw) {
   return value;
 }
 
-byId("connectForm").addEventListener("submit", async event => {
-  event.preventDefault();
-  const candidate = tokenInput.value.trim() || readRememberedToken();
-  const remember = rememberToken.checked;
+async function connectToGitHub(candidate, remember, automatic = false) {
+  if (connecting) return;
+  connecting = true;
   tokenInput.value = "";
   byId("connect").disabled = true;
+  gitSettings.disabled = true;
   tokenInput.disabled = true;
   rememberToken.disabled = true;
   forgetToken.disabled = true;
   status("GitHub 계정과 최신 엑셀 파일을 확인하는 중입니다.");
   try {
     if (!/^github_pat_[a-zA-Z0-9_]+$/.test(candidate)) throw new Error("Fine-grained 액세스 토큰을 입력해 주세요.");
-    if (!window.JSZip) throw new Error("엑셀 편집 라이브러리를 불러오지 못했습니다. 페이지를 다시 열어 주세요.");
+    if (mode !== "settings" && !window.JSZip) throw new Error("엑셀 편집 라이브러리를 불러오지 못했습니다. 페이지를 다시 열어 주세요.");
     const user = await github("/user", candidate);
-    if (!editors.has(user.id)) throw new Error("이 GitHub 계정에는 스터디 기록 편집 권한이 없습니다.");
-    const current = await github(contents + "?ref=" + branch, candidate);
-    if (current.encoding !== "base64" || !current.content || !current.sha) throw new Error("GitHub에서 엑셀 파일의 내용을 읽지 못했습니다.");
+    if (!editors.has(user.id)) {
+      if (readRememberedToken() === candidate) setRememberedToken("");
+      throw new Error("이 GitHub 계정에는 스터디 기록 편집 권한이 없습니다.");
+    }
 
-    const book = await readWorkbook(current.content);
-    renderForm(book);
-    snapshot = { content: current.content, sha: current.sha };
+    if (mode !== "settings" && !snapshot) {
+      const current = await github(contents + "?ref=" + branch, candidate);
+      if (current.encoding !== "base64" || !current.content || !current.sha) {
+        throw new Error("GitHub에서 엑셀 파일의 내용을 읽지 못했습니다.");
+      }
+      const book = await readWorkbook(current.content);
+      renderForm(book);
+      snapshot = { content: current.content, sha: current.sha };
+    }
     token = candidate;
     const stored = setRememberedToken(remember ? token : "");
     refreshTokenControls();
-    byId("connectForm").hidden = true;
-    byId("saveForm").hidden = false;
-    status(remember && !stored ? "이 탭에서는 토큰을 기억할 수 없습니다." : "");
-    byId("field-0").focus();
+    if (gitDialog.open) gitDialog.close();
+    const editing = mode !== "settings";
+    byId("saveForm").hidden = !editing;
+    const info = remember && !stored ? "이 탭에서는 토큰을 기억할 수 없습니다."
+      : editing ? "" : remember ? "같은 탭에서 토큰을 기억했습니다." : "이 탭에서 토큰을 기억하려면 깃 설정에서 옵션을 선택해 주세요.";
+    status(info);
+    if (editing) byId("field-0").focus();
   } catch (error) {
+    if (automatic && !readRememberedToken()) {
+      status("");
+      showSettings();
+    }
     status(error.message, true);
+  } finally {
+    connecting = false;
     tokenInput.disabled = false;
     rememberToken.disabled = false;
     byId("connect").disabled = false;
-    tokenInput.focus();
-  } finally {
+    gitSettings.disabled = false;
     forgetToken.disabled = false;
+    if (gitDialog.open) tokenInput.focus();
   }
+}
+
+byId("connectForm").addEventListener("submit", event => {
+  event.preventDefault();
+  connectToGitHub(tokenInput.value.trim() || readRememberedToken() || token, rememberToken.checked);
 });
+gitSettings.addEventListener("click", showSettings);
+byId("closeSettings").addEventListener("click", () => gitDialog.close());
 
 rememberToken.addEventListener("change", () => {
   if (!rememberToken.checked) {
@@ -502,11 +536,8 @@ rememberToken.addEventListener("change", () => {
 forgetToken.addEventListener("click", () => {
   setRememberedToken("");
   token = "";
-  snapshot = undefined;
   byId("saveForm").hidden = true;
   byId("commitLink").hidden = true;
-  byId("recordFields").replaceChildren();
-  byId("connectForm").hidden = false;
   byId("connect").disabled = false;
   tokenInput.disabled = false;
   tokenInput.value = "";
@@ -520,6 +551,7 @@ byId("saveForm").addEventListener("submit", async event => {
   event.preventDefault();
   if (!token || !snapshot || byId("fields").disabled) return;
   byId("fields").disabled = true;
+  gitSettings.disabled = true;
   forgetToken.disabled = true;
   byId("commitLink").hidden = true;
   status("저장하는 중입니다.");
@@ -592,6 +624,7 @@ byId("saveForm").addEventListener("submit", async event => {
     status(error.message, true);
   } finally {
     byId("fields").disabled = false;
+    gitSettings.disabled = false;
     forgetToken.disabled = false;
   }
 });
@@ -599,7 +632,14 @@ byId("saveForm").addEventListener("submit", async event => {
 refreshTokenControls();
 if (mode === "add") byId("heading").textContent = "스터디 기록 추가";
 else if (mode === "categories") byId("heading").textContent = "스터디 카테고리 관리";
-else if (!recordId) {
-  byId("connectForm").hidden = true;
+else if (mode === "settings") byId("heading").textContent = "깃 설정";
+if (mode === "settings") {
+  showSettings();
+} else if (["edit", "add", "categories"].includes(mode)) {
+  const remembered = readRememberedToken();
+  if (remembered) connectToGitHub(remembered, true, true);
+  else showSettings();
+} else {
+  gitSettings.hidden = true;
   status("마인드맵에서 기록을 연 뒤 편집을 선택해 주세요.", true);
 }
