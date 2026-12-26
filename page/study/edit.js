@@ -12,16 +12,13 @@ const contents = `/repos/${repository}/contents/${workbookPath}`;
 const branch = "main";
 const tokenStorageKey = "study.editor.github-token";
 
-const editableFields = [
+const studyFields = [
   { name: "발표 제목", required: true, wide: true },
   { name: "발표자", label: "담당자", required: true },
   { name: "대표 분야", label: "카테고리" },
   { name: "기술 태그", wide: true },
   { name: "세부 내용", multiline: true },
   { name: "자료 링크", multiline: true },
-];
-const newRecordFields = [
-  ...editableFields,
   { name: "스터디 연도", required: true },
   { name: "회차", required: true },
   { name: "원본 날짜", label: "날짜", type: "date" },
@@ -147,6 +144,7 @@ function readRows(xml) {
 async function readWorkbook(content) {
   const zip = await JSZip.loadAsync(content, { base64: true });
   const bookXml = await readXml(zip, workbookFile);
+  const date1904 = ["1", "true"].includes(elements(bookXml, "workbookPr")[0]?.getAttribute("date1904"));
   const relationships = await readXml(zip, workbookRelationsFile);
   const sheets = elements(bookXml, "sheet");
   const sheet = sheets.find(item => item.getAttribute("name") === "스터디 기록");
@@ -161,7 +159,7 @@ async function readWorkbook(content) {
   const [header, ...rows] = readRows(xml);
   if (!header) throw new Error("스터디 기록이 비어 있습니다.");
   const columns = new Map(cells(header).map(cell => [cellText(cell, strings).trim(), columnOf(cell)]));
-  if (!["기록 ID", ...newRecordFields.map(field => field.name)].every(name => columns.get(name))) {
+  if (!["기록 ID", ...studyFields.map(field => field.name)].every(name => columns.get(name))) {
     throw new Error("스터디 기록 시트에 필수 열이 없습니다.");
   }
   const getCell = (row, name) => cells(row).find(cell => columnOf(cell) === columns.get(name));
@@ -188,20 +186,37 @@ async function readWorkbook(content) {
       if (tag) tags.add(tag);
     });
   });
-  return { zip, path, xml, bookXml, relationships, columns, rows, header, strings, getCell, categoryPath, categorySettings, presenters, tags };
+  return { zip, path, xml, bookXml, date1904, relationships, columns, rows, header, strings, getCell, categoryPath, categorySettings, presenters, tags };
+}
+
+const dayMs = 86400000;
+const excelEpoch = date1904 => date1904 ? Date.UTC(1904, 0, 1) : Date.UTC(1899, 11, 31);
+
+function inputDate(raw, numeric, date1904) {
+  if (!numeric) return raw.match(/^\d{4}-\d{2}-\d{2}/)?.[0] ?? "";
+  const serial = Math.floor(Number(raw));
+  if (serial < 0 || (!date1904 && serial === 60)) return "";
+  // The 1900 date system reserves serial 60 for the nonexistent 1900-02-29.
+  const days = !date1904 && serial > 60 ? serial - 1 : serial;
+  const date = new Date(excelEpoch(date1904) + days * dayMs);
+  return Number.isFinite(date.valueOf()) && date.getUTCFullYear() <= 9999 ? date.toISOString().slice(0, 10) : "";
 }
 
 function recordFields(book, id) {
   const matches = book.rows.filter(row => cellText(book.getCell(row, "기록 ID"), book.strings).trim() === id);
   if (matches.length !== 1) throw new Error("편집할 기록을 한 건으로 확인할 수 없습니다.");
   const row = matches[0];
-  const fields = editableFields.map(field => {
+  const fields = studyFields.map(field => {
     const cell = book.getCell(row, field.name);
+    const raw = cellText(cell, book.strings);
+    const numericDate = field.type === "date" && raw !== "" && Number.isFinite(Number(raw))
+      && [null, "n"].includes(cell?.getAttribute("t"));
     return {
       ...field,
       cell,
       column: book.columns.get(field.name),
-      value: cellText(cell, book.strings),
+      value: field.type === "date" ? inputDate(raw, numericDate, book.date1904) : raw,
+      numericDate,
       formula: cell ? elements(cell, "f").length > 0 : false,
     };
   });
@@ -220,14 +235,19 @@ function placeCell(xml, row, field) {
   return cell;
 }
 
-function writeTextCell(xml, row, field, value) {
-  const create = name => createSheetElement(xml, name);
+function prepareCell(xml, row, field, type) {
   const cell = placeCell(xml, row, field);
-  // Inline strings keep edits separate from shared strings and preserve cell formatting.
-  cell.setAttribute("t", "inlineStr");
+  cell.setAttribute("t", type);
   for (const child of Array.from(cell.children)) {
     if (child.namespaceURI === spreadsheetNS && ["is", "v"].includes(child.localName)) child.remove();
   }
+  return cell;
+}
+
+function writeTextCell(xml, row, field, value) {
+  const create = name => createSheetElement(xml, name);
+  // Inline strings keep edits separate from shared strings and preserve cell formatting.
+  const cell = prepareCell(xml, row, field, "inlineStr");
   const inline = create("is");
   const text = create("t");
   text.setAttributeNS("http://www.w3.org/XML/1998/namespace", "xml:space", "preserve");
@@ -236,6 +256,30 @@ function writeTextCell(xml, row, field, value) {
   inline.append(text);
   cell.prepend(inline);
   return cell;
+}
+
+function writeNumberCell(xml, row, field, value) {
+  const cell = prepareCell(xml, row, field, "n");
+  const number = createSheetElement(xml, "v");
+  number.textContent = value;
+  cell.prepend(number);
+}
+
+function writeRecordValue(book, row, field, value) {
+  if (field.name === "스터디 연도") {
+    writeNumberCell(book.xml, row, field, value);
+    return;
+  }
+  if (field.numericDate && value) {
+    const timestamp = Date.parse(value + "T00:00:00Z");
+    const days = (timestamp - excelEpoch(book.date1904)) / dayMs;
+    if (days >= 0) {
+      const serial = !book.date1904 && timestamp >= Date.UTC(1900, 2, 1) ? days + 1 : days;
+      writeNumberCell(book.xml, row, field, serial);
+      return;
+    }
+  }
+  writeTextCell(book.xml, row, field, value);
 }
 
 function extendRange(element, previous, next) {
@@ -262,14 +306,7 @@ async function addRecord(book, values) {
     const cell = placeCell(book.xml, row, { column });
     const style = book.getCell(last, name)?.getAttribute("s");
     if (last !== book.header && style !== null && style !== undefined) cell.setAttribute("s", style);
-    if (name === "스터디 연도") {
-      cell.setAttribute("t", "n");
-      const number = createSheetElement(book.xml, "v");
-      number.textContent = value;
-      cell.append(number);
-    } else {
-      writeTextCell(book.xml, row, { cell }, value);
-    }
+    writeRecordValue(book, row, { cell, name }, value);
   }
   last.parentElement.append(row);
   extendRange(elements(book.xml, "dimension")[0], previous, next);
@@ -386,7 +423,7 @@ function attachTagSuggestions(input, rawTags) {
 function renderForm(book, selectedCategory = "") {
   const categories = [...book.categorySettings.keys()].sort((a,b) => a.localeCompare(b, "ko"));
   const fields = mode === "edit" ? recordFields(book, recordId).fields
-    : mode === "add" ? newRecordFields
+    : mode === "add" ? studyFields
     : [
       { name: "카테고리", options: ["", ...categories], placeholder: "새 카테고리 등록", wide: true },
       { name: "카테고리 이름", required: true, wide: true },
@@ -408,6 +445,8 @@ function renderForm(book, selectedCategory = "") {
     label.textContent = (field.label ?? field.name) + (field.formula ? " · 수식" : "");
     if (field.options) {
       input.replaceChildren(...field.options.map(name => new Option(name || field.placeholder, name)));
+      if (field.value !== undefined) input.value = field.value.trim();
+      input.disabled = field.formula ?? false;
     } else {
       if (field.type) input.type = field.type;
       if (field.name === "대표 분야") input.setAttribute("list", "categoryOptions");
@@ -418,11 +457,11 @@ function renderForm(book, selectedCategory = "") {
         "대표 분야": params.get("category") ?? "",
       };
       input.value = field.value ?? defaults[field.name] ?? "";
-      input.defaultValue = input.value;
       input.readOnly = field.formula ?? false;
       input.maxLength = 32767;
     }
     if (field.name === "기술 태그") attachTagSuggestions(input, book.tags);
+    input.dataset.initialValue = input.value;
     input.required = field.required ?? false;
     group.append(label, input);
     return group;
@@ -582,7 +621,7 @@ byId("saveForm").addEventListener("submit", async event => {
       activeCategory = newName;
       message = deleting ? "Delete study category" : oldName ? "Update study category" : "Add study category";
     } else if (mode === "add") {
-      const values = Object.fromEntries(newRecordFields.map((field, index) => [
+      const values = Object.fromEntries(studyFields.map((field, index) => [
         field.name, validatedValue(field, byId("field-" + index).value),
       ]));
       newId = await addRecord(book, values);
@@ -590,12 +629,12 @@ byId("saveForm").addEventListener("submit", async event => {
     } else {
       const { row, fields } = recordFields(book, recordId);
       const changes = fields.map((field, index) => ({ field, input: byId("field-" + index) }))
-        .filter(({ field, input }) => !field.formula && input.value !== input.defaultValue);
+        .filter(({ field, input }) => !field.formula && input.value !== input.dataset.initialValue);
       if (!changes.length) {
         status("수정된 항목이 없습니다.");
         return;
       }
-      changes.forEach(({ field, input }) => writeTextCell(book.xml, row, field, validatedValue(field, input.value)));
+      changes.forEach(({ field, input }) => writeRecordValue(book, row, field, validatedValue(field, input.value)));
       saveXml(book.zip, book.path, book.xml);
       message = "Update study record " + recordId;
     }
