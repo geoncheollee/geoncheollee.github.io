@@ -164,7 +164,8 @@
             topic: '스터디',
             id: 'study',
             children: [
-              { topic: '기록 👉', id: 'studyHistory' }
+              { topic: '기록 👉', id: 'studyHistory' },
+              { topic: 'AI 개발 👉', id: 'aiDevelop' }
             ]
           }
         ]
@@ -211,6 +212,11 @@
 
       if(nodeId == "studyHistory") {
         window.open("https://geoncheollee.github.io/page/study/", '_blank');
+        return;
+      }
+
+      if(nodeId == "aiDevelop") {
+        window.open("https://geoncheollee.github.io/page/ai-develop/", '_blank');
         return;
       }
 
