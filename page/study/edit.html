@@ -24,6 +24,10 @@ button{background:#233357;color:white;border:0;border-radius:9px;padding:9px 16p
 button:disabled{opacity:.55;cursor:default}
 .row{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
 .row input{flex:1;min-width:12rem}
+.remember-token{display:flex;align-items:center;gap:7px;margin-top:12px;font-weight:500}
+.remember-token input{width:auto;margin:0}
+.token-actions{margin-top:10px}
+.token-actions button{background:white;color:#233357;border:1px solid #b9c5d9}
 .fields{display:grid;grid-template-columns:1fr 1fr;gap:12px}
 .wide{grid-column:1/-1}
 .hint,.record-id{font-size:14px;color:#526079}
@@ -43,9 +47,10 @@ button:disabled{opacity:.55;cursor:default}
 <form class="panel" id="connectForm" autocomplete="off">
 <label for="githubToken">GitHub 액세스 토큰</label>
 <div class="row">
-<input type="password" id="githubToken" required autocomplete="off" spellcheck="false" autocapitalize="none" aria-describedby="tokenHelp">
+<input type="password" id="githubToken" autocomplete="off" spellcheck="false" autocapitalize="none" aria-describedby="tokenHelp">
 <button type="submit" id="connect">편집 화면 열기</button>
 </div>
+<label class="remember-token"><input type="checkbox" id="rememberToken"> 이 탭에서 토큰 기억</label>
 <p class="hint" id="tokenHelp"><a href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noopener noreferrer">Fine-grained 토큰 만들기</a> · geoncheollee 계정에서 geoncheollee.github.io 저장소를 선택하고 Contents를 Read and write로 설정하세요.</p>
 </form>
 <form class="panel" id="saveForm" autocomplete="off" hidden>
@@ -61,6 +66,7 @@ button:disabled{opacity:.55;cursor:default}
 </div>
 </fieldset>
 </form>
+<div class="token-actions"><button type="button" id="forgetToken" hidden>토큰 지우기 및 연결 해제</button></div>
 <p id="status" role="status" aria-live="polite"></p>
 <a id="commitLink" hidden target="_blank" rel="noopener noreferrer">GitHub에서 커밋 보기 ↗</a>
 <noscript>편집하려면 JavaScript를 켜 주세요.</noscript>

@@ -10,6 +10,7 @@ const repository = "geoncheollee/geoncheollee.github.io";
 const workbookPath = "page/study/study-records.xlsx";
 const contents = `/repos/${repository}/contents/${workbookPath}`;
 const branch = "main";
+const tokenStorageKey = "study.editor.github-token";
 
 const editableFields = [
   { name: "발표 제목", required: true, wide: true },
@@ -28,11 +29,39 @@ const newRecordFields = [
 ];
 
 const byId = id => document.getElementById(id);
+const tokenInput = byId("githubToken");
+const rememberToken = byId("rememberToken");
+const forgetToken = byId("forgetToken");
 const params = new URLSearchParams(location.search);
 let recordId = params.get("id");
 let mode = recordId ? "edit" : params.get("mode");
 let token = "";
 let snapshot;
+
+function readRememberedToken() {
+  try {
+    return sessionStorage.getItem(tokenStorageKey) ?? "";
+  } catch {
+    return "";
+  }
+}
+
+function setRememberedToken(value) {
+  try {
+    if (value) sessionStorage.setItem(tokenStorageKey, value);
+    else sessionStorage.removeItem(tokenStorageKey);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function refreshTokenControls() {
+  const remembered = Boolean(readRememberedToken());
+  rememberToken.checked = remembered;
+  tokenInput.placeholder = remembered ? "기억한 토큰 사용" : "";
+  forgetToken.hidden = !remembered && !token;
+}
 
 function status(message, error = false) {
   const output = byId("status");
@@ -54,7 +83,11 @@ async function github(path, accessToken, body) {
     credentials: "omit",
   });
   if (response.ok) return response.json();
-  if (response.status === 401) throw new Error("토큰이 올바르지 않거나 만료됐습니다. 페이지를 다시 열어 연결해 주세요.");
+  if (response.status === 401) {
+    if (readRememberedToken() === accessToken) setRememberedToken("");
+    refreshTokenControls();
+    throw new Error("토큰이 올바르지 않거나 만료됐습니다. 새 토큰으로 연결해 주세요.");
+  }
   if (body && response.status === 409) throw new Error("다른 변경이 먼저 저장됐습니다. 입력한 내용을 복사한 뒤 페이지를 다시 열어 주세요.");
   if (response.status === 403 || response.status === 404) throw new Error("저장소 접근 권한을 확인해 주세요. 토큰에 이 저장소의 Contents 쓰기 권한이 필요합니다.");
   throw new Error(`GitHub 요청에 실패했습니다. (HTTP ${response.status})`);
@@ -422,10 +455,13 @@ function validatedValue(field, raw) {
 
 byId("connectForm").addEventListener("submit", async event => {
   event.preventDefault();
-  const candidate = byId("githubToken").value.trim();
-  byId("githubToken").value = "";
+  const candidate = tokenInput.value.trim() || readRememberedToken();
+  const remember = rememberToken.checked;
+  tokenInput.value = "";
   byId("connect").disabled = true;
-  byId("githubToken").disabled = true;
+  tokenInput.disabled = true;
+  rememberToken.disabled = true;
+  forgetToken.disabled = true;
   status("GitHub 계정과 최신 엑셀 파일을 확인하는 중입니다.");
   try {
     if (!/^github_pat_[a-zA-Z0-9_]+$/.test(candidate)) throw new Error("Fine-grained 액세스 토큰을 입력해 주세요.");
@@ -439,22 +475,52 @@ byId("connectForm").addEventListener("submit", async event => {
     renderForm(book);
     snapshot = { content: current.content, sha: current.sha };
     token = candidate;
+    const stored = setRememberedToken(remember ? token : "");
+    refreshTokenControls();
     byId("connectForm").hidden = true;
     byId("saveForm").hidden = false;
-    status("");
+    status(remember && !stored ? "이 탭에서는 토큰을 기억할 수 없습니다." : "");
     byId("field-0").focus();
   } catch (error) {
     status(error.message, true);
-    byId("githubToken").disabled = false;
+    tokenInput.disabled = false;
+    rememberToken.disabled = false;
     byId("connect").disabled = false;
-    byId("githubToken").focus();
+    tokenInput.focus();
+  } finally {
+    forgetToken.disabled = false;
   }
+});
+
+rememberToken.addEventListener("change", () => {
+  if (!rememberToken.checked) {
+    setRememberedToken("");
+    refreshTokenControls();
+  }
+});
+
+forgetToken.addEventListener("click", () => {
+  setRememberedToken("");
+  token = "";
+  snapshot = undefined;
+  byId("saveForm").hidden = true;
+  byId("commitLink").hidden = true;
+  byId("recordFields").replaceChildren();
+  byId("connectForm").hidden = false;
+  byId("connect").disabled = false;
+  tokenInput.disabled = false;
+  tokenInput.value = "";
+  rememberToken.disabled = false;
+  refreshTokenControls();
+  status("토큰을 지우고 연결을 해제했습니다.");
+  tokenInput.focus();
 });
 
 byId("saveForm").addEventListener("submit", async event => {
   event.preventDefault();
   if (!token || !snapshot || byId("fields").disabled) return;
   byId("fields").disabled = true;
+  forgetToken.disabled = true;
   byId("commitLink").hidden = true;
   status("저장하는 중입니다.");
   try {
@@ -526,9 +592,11 @@ byId("saveForm").addEventListener("submit", async event => {
     status(error.message, true);
   } finally {
     byId("fields").disabled = false;
+    forgetToken.disabled = false;
   }
 });
 
+refreshTokenControls();
 if (mode === "add") byId("heading").textContent = "스터디 기록 추가";
 else if (mode === "categories") byId("heading").textContent = "스터디 카테고리 관리";
 else if (!recordId) {
